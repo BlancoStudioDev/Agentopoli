@@ -525,6 +525,13 @@ function makeDomeShell(R, color, opts = {}) {
   g.add(tunnel);
   walls.push({ mesh: tunnel, normal: new THREE.Vector3(0, 0, 1), opacity: 1, front: true });
   g.add(at(box(3.3, 0.1, tunnelLen + 0.4, mat(C.floor), 0.03), 0, 0.33, R - 0.3 + tunnelLen / 2));
+  // rampa dal pavimento del tunnel alla strada: niente più gradino né vuoto davanti alla porta
+  const rampZ0 = R - 0.1 + tunnelLen, rampLen = 1.0, rampRise = 0.32;
+  const ramp = box(2.6, 0.1, Math.hypot(rampLen, rampRise), mat(C.floor), 0.02);
+  ramp.position.set(0, 0.38 - rampRise / 2 - 0.05, rampZ0 + rampLen / 2);
+  ramp.rotation.x = Math.atan2(rampRise, rampLen);
+  ramp.castShadow = false;
+  g.add(ramp);
   // luce in cima: si accende quando qualcuno lavora
   const beacon = sphere(0.28, new THREE.MeshToonMaterial({ color, emissive: color, emissiveIntensity: 0.15 }));
   beacon.position.y = 0.38 + R * sy + 0.15;
@@ -827,8 +834,10 @@ function makeCoworking(o, place) {
   const slots = [];
   root.add(at(cyl(7.2, 7.5, 0.25, mat(C.metal), 40), 0, 0.12, 0.5));
   root.add(at(cyl(7.0, 7.0, 0.05, mat(C.floor), 40), 0, 0.27, 0.5));
-  const geo = new THREE.SphereGeometry(7.4, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2);
-  const glass = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: '#ffe9cf', transparent: true, opacity: 0.18, depthWrite: false, flatShading: true }));
+  const geo = cutDoorways(new THREE.SphereGeometry(7.4, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), [
+    { az: Math.PI, half: deg(18), maxY: 4.6 }, { az: 0, half: deg(18), maxY: 4.6 },
+  ]);
+  const glass = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: '#ffe9cf', transparent: true, opacity: 0.18, depthWrite: false, flatShading: true, side: THREE.DoubleSide }));
   glass.scale.y = 0.6;
   glass.position.set(0, 0.28, 0.5);
   root.add(glass);
@@ -836,6 +845,13 @@ function makeCoworking(o, place) {
   frame.scale.y = 0.6;
   frame.position.copy(glass.position);
   root.add(frame);
+  // archi sulle due porte: verso la piazza e verso il razzo
+  for (const dir of [-1, 1]) {
+    const a = doorArch(2.2, 0.7, '#d9a441');
+    a.position.set(0, 0.28, 0.5 + dir * 7.0);
+    a.rotation.set(-dir * 0.42, dir < 0 ? Math.PI : 0, 0);
+    root.add(a);
+  }
   const tableCols = ['#e35d5b', '#5b8def', '#f5c542', '#7cc576'];
   [[-3.4, -1.2], [3.4, -1.2], [-3.4, 2.2], [3.4, 2.2]].forEach(([x, z], i) => {
     const t = new THREE.Group();
@@ -888,7 +904,19 @@ function makeCouncil(c, place) {
     l.castShadow = false;
     root.add(l);
   }
-  const domeGeo = new THREE.SphereGeometry(8, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2);
+  const domeGeo = cutDoorways(new THREE.SphereGeometry(8, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), [{ az: 0, half: deg(13), maxY: 3.0 }]);
+  // portale dorato sull'apertura e scalinata dalla strada alla pedana
+  const portal = doorArch(1.72, 1.6, '#d4a73c');
+  portal.position.set(0, top, 7.8);
+  portal.rotation.x = -Math.atan2(7.8 - 7.03, 3.47);
+  root.add(portal);
+  for (let i = 0; i < 6; i++) {
+    const h = 0.2 * (i + 1);
+    const st = box(3.4, h, 0.46, mat(i % 2 ? C.metal : C.metalDark), 0.02);
+    st.position.set(0, h / 2, 11.05 - i * 0.45);
+    st.castShadow = false;
+    root.add(st);
+  }
   const domeMat = new THREE.MeshToonMaterial({ color: '#cfeaff', transparent: true, opacity: 0.28, depthWrite: false, flatShading: true });
   const dome = new THREE.Mesh(domeGeo, domeMat);
   dome.position.y = top;
@@ -1152,6 +1180,42 @@ function makeWorkshop(root, crew) {
   });
   root.add(g);
   return seats;
+}
+
+// Arco dorato (o del colore dato) attorno a una porta: due montanti e mezzo anello in cima.
+function doorArch(halfW, postH, color) {
+  const g = new THREE.Group();
+  for (const sx of [-1, 1]) g.add(at(box(0.2, postH, 0.22, mat(color), 0.04), sx * halfW, postH / 2, 0));
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(halfW, 0.11, 8, 20, Math.PI), mat(color));
+  arch.position.y = postH;
+  g.add(arch);
+  g.add(at(sphere(0.13, glow('#ffd27a', 0.9), 10, 8), 0, postH + halfW, 0.05));
+  return g;
+}
+
+// Toglie dalla cupola di vetro i triangoli di una porta (per azimut attorno a +z e altezza), così si entra davvero.
+function cutDoorways(geo, doors) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.attributes.position;
+  const keep = [];
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i += 3) {
+    v.set(0, 0, 0);
+    for (let k = 0; k < 3; k++) v.add(new THREE.Vector3().fromBufferAttribute(pos, i + k));
+    v.multiplyScalar(1 / 3);
+    const az = Math.atan2(v.x, v.z);
+    const cut = doors.some((d) => {
+      let da = az - d.az;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      return Math.abs(da) < d.half && v.y < d.maxY;
+    });
+    if (!cut) for (let k = 0; k < 3; k++) keep.push(pos.getX(i + k), pos.getY(i + k), pos.getZ(i + k));
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  out.computeVertexNormals();
+  return out;
 }
 
 // Bolla di un progetto: cupola piccola con un tavolo rotondo da team e un portatile per posto.

@@ -98,7 +98,7 @@ async function boot() {
   const fit = () => {
     camera.aspect = innerWidth / innerHeight;
     // su schermi larghi il pannello a destra copre una fetta: spostiamo il centro della vista a sinistra
-    const panel = innerWidth > 760 && !$('#panel').classList.contains('collapsed') ? $('#panel').offsetWidth + 16 : 0;
+    const panel = innerWidth >= 768 && !$('#panel').classList.contains('collapsed') ? $('#panel').offsetWidth + 16 : 0;
     if (panel) camera.setViewOffset(innerWidth, innerHeight, panel / 2, 0, innerWidth, innerHeight);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
@@ -136,6 +136,7 @@ async function boot() {
     document.body.classList.toggle('hide-far', far);
     renderer.render(scene, camera);
     labels.render(scene, camera);
+    declutter(labels.domElement);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -670,7 +671,9 @@ function directorTick(dt) {
       if (now > a.until) release(id, a);
     }
     const b = activityBubble(t, app.authed);
-    if (app.far && a.phase !== 'going') { p.say(b.icon, b.cls + ' icon'); }
+    // nel Consiglio in seduta parlano in tanti: solo l'icona dell'attività, così si leggono i nomi
+    const compact = app.far || (a.place.kind === 'council' && t.state !== 'waiting' && app.selected?.id !== p.id);
+    if (compact && a.phase !== 'going') { p.say(b.icon, b.cls + ' icon'); }
     else if (a.phase === 'going') p.say(t.state === 'waiting' ? b.html : '🏃 arrivo!', t.state === 'waiting' ? 'ask' : 'dim');
     else p.say(b.html, b.cls);
     const dev = esc(app.cfg.devices[t.device]?.icon || '');
@@ -748,6 +751,43 @@ function idleCrew(p, dt) {
   }
 }
 
+// ───────────────────────── etichette senza sovrapposizioni ─────────────────────────
+// Ogni ~150 ms: le scritte più importanti (selezionato, chi ti aspetta, cartelli dei luoghi) restano,
+// quelle che finirebbero sopra un'altra già mostrata si nascondono. A parità vince la più vicina.
+let declutterAt = 0;
+function labelRank(e) {
+  const c = e.classList;
+  let r = 20;
+  if (c.contains('sign')) r = 80;
+  else if (c.contains('bubble')) r = c.contains('ask') ? 92 : c.contains('done') || c.contains('failed') ? 70 : c.contains('icon') ? 55 : 62;
+  else if (c.contains('tag')) r = e.dataset.person ? 35 : 50;
+  if (e.dataset.sel) r += 100;
+  return r;
+}
+function declutter(root) {
+  const now = performance.now();
+  if (now - declutterAt < 150) return;
+  declutterAt = now;
+  const items = [];
+  for (const e of root.children) {
+    if (e.style.display === 'none') continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    items.push({ e, r, rank: labelRank(e), z: Number(e.style.zIndex) || 0 });
+  }
+  items.sort((a, b) => b.rank - a.rank || b.z - a.z);
+  const placed = [];
+  const pad = 2;
+  for (const it of items) {
+    const { r } = it;
+    const hit = placed.some((q) => r.left < q.right + pad && r.right > q.left - pad && r.top < q.bottom + pad && r.bottom > q.top - pad);
+    const vis = hit ? 'hidden' : '';
+    if (it.e.style.visibility !== vis) it.e.style.visibility = vis;
+    if (!hit) placed.push(r);
+  }
+  app.declutterMs = performance.now() - now;
+}
+
 // ───────────────────────── dati live ─────────────────────────
 
 let es = null;
@@ -784,24 +824,41 @@ function ago(iso) {
 
 function placeName(id) { return app.places.get(id)?.name || 'Coworking'; }
 
+const ICON = {
+  server: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6.5" rx="1.5"/><rect x="4" y="13" width="16" height="6.5" rx="1.5"/></svg>',
+  mac: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5.5" width="14" height="9.5" rx="1.5"/><path d="M3 18.5h18"/></svg>',
+  mobile: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="3.5" width="9" height="17" rx="2"/><path d="M11 17.5h2"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>',
+  unlock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 6.6-1.6"/></svg>',
+};
+
+// testo dell'attività senza emoji, per l'interfaccia attorno al mondo
+function activityText(t) {
+  if (t.state === 'waiting') return app.authed && t.activity?.text ? `Ti aspetta: ${t.activity.text}` : 'Ti aspetta';
+  if (!ACTIVE.has(t.state)) return STATE_LABEL[t.state] || t.state;
+  if (t.state === 'queued') return 'In coda';
+  const verb = (ACTIVITY[t.activity?.kind] || ACTIVITY.think)[1];
+  return app.authed && t.activity?.text ? t.activity.text : verb;
+}
+
 function taskCard(t) {
   const a = app.actors.get(t.id);
   const place = app.places.get(t.place);
   const prov = app.cfg.providers[t.provider] || {};
   const dev = app.cfg.devices[t.device] || {};
-  const title = app.authed && t.title ? esc(t.title) : `Compito riservato · ${esc(placeName(t.place))}`;
-  const who = a ? esc(a.person.name) : esc(place?.cfg?.agent?.name || placeName(t.place));
-  const act = ACTIVE.has(t.state) ? activityBubble(t, app.authed).html : esc(STATE_LABEL[t.state] || t.state);
+  const title = app.authed && t.title ? esc(t.title) : 'Compito riservato';
+  const who = a ? a.person.name : place?.cfg?.agent?.name || placeName(t.place);
   const li = el('li');
-  const b = el('button', `task ${t.state}`);
+  const b = el('button', `row ${t.state}`);
   b.type = 'button';
-  b.innerHTML = `<span class="ava" style="border-color:${esc(prov.color || '#ccc')}">${esc(place?.icon || '☕')}</span>
-    <span><span class="t">${title}</span><span class="s">${who} · ${act}</span></span>
-    <span class="meta"><span title="${esc(dev.label || '')}">${esc(dev.icon || '')}</span><span>${ago(t.startedAt)}</span></span>`;
+  b.innerHTML = `<span class="mark" style="--c:${esc(prov.color || '#8a91a1')}"></span>
+    <span><span class="title">${title}</span><span class="meta">${esc(who)} · ${esc(placeName(t.place))} · ${esc(activityText(t))}</span></span>
+    <span class="side" title="${esc(dev.label || '')}">${ago(t.startedAt)}</span>`;
   b.addEventListener('click', () => {
     const act2 = app.actors.get(t.id);
     if (act2) select({ type: 'person', id: act2.person.id }, true);
     else select({ type: 'place', id: t.place }, true);
+    if (innerWidth < 768) setSheet('peek');
   });
   li.appendChild(b);
   return li;
@@ -815,21 +872,28 @@ function renderUi() {
   const done = tasks.filter((t) => !ACTIVE.has(t.state)).reverse();
   const waiting = active.filter((t) => t.state === 'waiting').length;
 
-  const chips = [];
-  chips.push(`<span class="chip"><span class="dot ${active.length ? 'on' : ''}"></span>${active.length} al lavoro</span>`);
-  if (waiting) chips.push(`<span class="chip warn"><span class="dot"></span>${waiting} ti aspetta${waiting > 1 ? 'no' : ''}</span>`);
-  chips.push(`<span class="chip">✅ ${s.todayTotal || 0} compiti oggi</span>`);
-  const envs = s.envs || {};
-  chips.push(`<span class="chip" title="T3 Code su blancoserver"><span class="dot ${envs.server?.online ? 'on' : ''}"></span>🖥️ blancoserver</span>`);
-  chips.push(`<span class="chip" title="${envs.mac ? (envs.mac.online ? 'collegato' : 'ultimo contatto ' + ago(envs.mac.lastSeen) + ' fa') : 'reporter non ancora installato'}"><span class="dot ${envs.mac?.online ? 'on' : ''}"></span>💻 MacBook</span>`);
-  chips.push(`<span class="chip" title="Il cellulare usa T3 Code di blancoserver"><span class="dot ${envs.server?.online ? 'on' : ''}"></span>📱 Cellulare</span>`);
-  $('#chips').innerHTML = chips.join('');
+  const stats = [`<span><i class="dot ${active.length ? 'on' : ''}"></i><b>${active.length}</b> attivi</span>`];
+  if (waiting) stats.push(`<span class="warn"><b>${waiting}</b> in attesa</span>`);
+  stats.push(`<span><b>${s.todayTotal || 0}</b> oggi</span>`);
+  $('#stats').innerHTML = stats.join('');
 
-  const list = $('#task-list');
-  list.replaceChildren(...(active.length ? active.map(taskCard) : [el('li', 'empty', 'Base tranquilla: nessun astronauta al lavoro. Avvia un thread su T3 Code e guarda chi si alza dalla sedia.')]));
-  const dl = $('#done-list');
-  dl.replaceChildren(...(done.length ? done.slice(0, 8).map(taskCard) : [el('li', 'empty', 'Ancora niente negli ultimi 20 minuti.')]));
-  $('#panel-summary').textContent = active.length ? `${active.length} al lavoro${waiting ? ` · ${waiting} ti aspetta` : ''}` : 'Nessuno al lavoro';
+  const envs = s.envs || {};
+  const devs = [
+    ['server', 'blancoserver', !!envs.server?.online, 'T3 Code su blancoserver'],
+    ['mac', 'Mac', !!envs.mac?.online, envs.mac ? (envs.mac.online ? 'MacBook collegato' : `MacBook: ultimo contatto ${ago(envs.mac.lastSeen)} fa`) : 'MacBook: reporter non installato'],
+    ['mobile', 'Telefono', !!envs.server?.online, 'Il telefono usa T3 Code di blancoserver'],
+  ].map(([k, label, on, tip]) => `<span class="dev ${on ? 'on' : ''}" data-tip="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">${ICON[k]}<span>${label}</span><i></i></span>`).join('');
+  $('#devices').innerHTML = devs;
+  $('#devices-m').innerHTML = devs;
+
+  $('#n-active').textContent = active.length;
+  $('#n-recent').textContent = done.length;
+  const w = $('#n-waiting');
+  w.hidden = !waiting;
+  w.textContent = waiting ? `${waiting} ti aspett${waiting > 1 ? 'ano' : 'a'}` : '';
+
+  $('#task-list').replaceChildren(...(active.length ? active.map(taskCard) : [el('li', 'empty', 'Nessun agente al lavoro. Avvia un thread su T3 Code e un astronauta si alzerà dalla sedia.')]));
+  $('#done-list').replaceChildren(...(done.length ? done.slice(0, 12).map(taskCard) : [el('li', 'empty', 'Niente di finito negli ultimi 20 minuti.')]));
   if (app.selected) renderInspector();
 }
 
@@ -842,7 +906,6 @@ function renderLegend() {
     if (id === 'codex') continue;
     items.push(`<li><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.label)}</li>`);
   }
-  for (const d of Object.values(app.cfg.devices)) items.push(`<li>${esc(d.icon)} ${esc(d.label)}</li>`);
   $('#legend').innerHTML = items.join('');
 }
 
@@ -956,19 +1019,116 @@ function renderInspector() {
   $('#inspector').hidden = false;
 }
 
+// avvisi piccoli: l'emoja iniziale diventa un pallino colorato, al massimo due alla volta
+const TOAST_TONE = { '✅': 'ok', '✋': 'warn', '❌': 'bad', '🏗️': 'ok' };
 function toast(html) {
-  const t = el('div', 'toast', html);
-  $('#toasts').appendChild(t);
-  setTimeout(() => t.classList.add('out'), 4200);
-  setTimeout(() => t.remove(), 4600);
-  while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+  let tone = '';
+  const m = html.match(/^(\p{Extended_Pictographic}️?)\s*/u);
+  if (m) { tone = TOAST_TONE[m[1]] || ''; html = html.slice(m[0].length); }
+  const t = el('div', `toast ${tone}`, `<i></i><span>${html}</span>`);
+  const box = $('#toasts');
+  box.appendChild(t);
+  while (box.children.length > 2) box.firstChild.remove();
+  setTimeout(() => t.classList.add('out'), 3400);
+  setTimeout(() => t.remove(), 3700);
 }
 
 function setLoginButton() {
   const b = $('#btn-login');
-  b.textContent = app.authed ? '🔓' : '🔒';
-  b.title = app.authed ? 'Esci' : 'Accedi per vedere i dettagli';
-  b.setAttribute('aria-label', b.title);
+  b.innerHTML = app.authed ? ICON.unlock : ICON.lock;
+  const label = app.authed ? 'Esci' : 'Accedi per vedere i dettagli';
+  b.dataset.tip = app.authed ? 'Esci' : 'Accedi';
+  b.setAttribute('aria-label', label);
+}
+
+// ── foglio dal basso (telefono): trascina la maniglia o toccala ──
+let sheetState = 'peek';
+function sheetY(state) {
+  const p = $('#panel');
+  const h = p.offsetHeight;
+  return state === 'full' ? 0 : state === 'half' ? Math.max(0, h - innerHeight * 0.5) : h - 64;
+}
+function setSheet(state) {
+  sheetState = state;
+  $('#panel').style.setProperty('--sheet-y', `${sheetY(state)}px`);
+}
+function wireSheet() {
+  const p = $('#panel');
+  const head = $('#sheet-head');
+  let drag = null;
+  head.addEventListener('pointerdown', (e) => {
+    if (innerWidth >= 768 || e.target.closest('.tabs button')) return;
+    drag = { y0: e.clientY, t0: sheetY(sheetState), y: e.clientY, at: performance.now(), v: 0, moved: false };
+    head.setPointerCapture(e.pointerId);
+    p.classList.add('dragging');
+  });
+  head.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const now = performance.now();
+    drag.v = (e.clientY - drag.y) / Math.max(1, now - drag.at);
+    drag.y = e.clientY;
+    drag.at = now;
+    if (Math.abs(e.clientY - drag.y0) > 6) drag.moved = true;
+    const y = Math.min(Math.max(0, drag.t0 + e.clientY - drag.y0), sheetY('peek'));
+    p.style.setProperty('--sheet-y', `${y}px`);
+  });
+  const end = () => {
+    if (!drag) return;
+    p.classList.remove('dragging');
+    const d = drag;
+    drag = null;
+    if (!d.moved) return setSheet(sheetState === 'peek' ? 'half' : 'peek');
+    const y = d.t0 + d.y - d.y0;
+    if (d.v < -0.5) return setSheet(sheetState === 'peek' ? 'half' : 'full');
+    if (d.v > 0.5) return setSheet(sheetState === 'full' ? 'half' : 'peek');
+    const opts = ['full', 'half', 'peek'].map((st) => [st, Math.abs(sheetY(st) - y)]).sort((a, b) => a[1] - b[1]);
+    setSheet(opts[0][0]);
+  };
+  head.addEventListener('pointerup', end);
+  head.addEventListener('pointercancel', end);
+  addEventListener('resize', () => { if (innerWidth < 768) setSheet(sheetState); });
+  if (innerWidth < 768) setSheet('peek');
+}
+
+// ── suggerimenti dei pulsanti: compaiono al passaggio del mouse e con la tastiera ──
+function wireTooltips() {
+  const tip = $('#tooltip');
+  let cur = null;
+  const show = (elx) => {
+    cur = elx;
+    tip.innerHTML = esc(elx.dataset.tip) + (elx.dataset.kbd ? ` <kbd>${esc(elx.dataset.kbd)}</kbd>` : '');
+    tip.hidden = false;
+    const r = elx.getBoundingClientRect();
+    const tw = tip.offsetWidth;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), innerWidth - tw - 8);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${r.bottom + 8}px`;
+  };
+  const hide = (elx) => { if (!elx || elx === cur) { tip.hidden = true; cur = null; } };
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const t = e.target.closest('[data-tip]');
+    if (t) show(t); else hide();
+  });
+  document.addEventListener('focusin', (e) => { const t = e.target.closest?.('[data-tip]'); if (t && t.matches(':focus-visible')) show(t); });
+  document.addEventListener('focusout', (e) => hide(e.target.closest?.('[data-tip]')));
+  document.addEventListener('pointerdown', () => hide());
+}
+
+function setTab(which) {
+  const act = which === 'active';
+  $('#tab-active').setAttribute('aria-selected', String(act));
+  $('#tab-recent').setAttribute('aria-selected', String(!act));
+  $('#task-list').hidden = !act;
+  $('#done-list').hidden = act;
+  if (innerWidth < 768 && sheetState === 'peek') setSheet('half');
+}
+
+function setPanel(open) {
+  $('#panel').classList.toggle('collapsed', !open);
+  $('#btn-panel').setAttribute('aria-pressed', String(open));
+  document.body.classList.toggle('panel-open', open && innerWidth >= 768);
+  app.fit?.();
 }
 
 const SKY_MODES = ['auto', 'day', 'dusk', 'night'];
@@ -980,7 +1140,7 @@ function wireUi() {
   $('#btn-sky').addEventListener('click', () => {
     skyIdx = (skyIdx + 1) % SKY_MODES.length;
     app.world.setSky(SKY_MODES[skyIdx]);
-    toast({ auto: '🕰️ Ora vera di Milano', day: '☀️ Giorno', dusk: '🌇 Tramonto', night: '🌙 Notte' }[SKY_MODES[skyIdx]]);
+    toast({ auto: 'Cielo: ora vera di Milano', day: 'Cielo: giorno', dusk: 'Cielo: tramonto', night: 'Cielo: notte' }[SKY_MODES[skyIdx]]);
   });
   $('#btn-tour').addEventListener('click', () => {
     const on = !app.controls.autoRotate;
@@ -989,13 +1149,11 @@ function wireUi() {
     if (on) { select(null); home(); }
   });
   $('#inspector-close').addEventListener('click', () => select(null));
-  $('#panel-handle').addEventListener('click', () => {
-    const p = $('#panel');
-    const c = p.classList.toggle('collapsed');
-    $('#panel-handle').setAttribute('aria-expanded', String(!c));
-    app.fit?.();
-  });
-  if (innerWidth <= 760) { $('#panel').classList.add('collapsed'); $('#panel-handle').setAttribute('aria-expanded', 'false'); }
+  $('#btn-panel').addEventListener('click', () => setPanel($('#panel').classList.contains('collapsed')));
+  for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setTab(b.dataset.tab));
+  wireSheet();
+  wireTooltips();
+  setPanel(true);
 
   const dlg = $('#login');
   $('#btn-login').addEventListener('click', async () => {
@@ -1004,7 +1162,7 @@ function wireUi() {
       app.authed = false;
       setLoginButton();
       connect();
-      toast('🔒 Sei uscito: i titoli dei compiti ora sono nascosti');
+      toast('Sei uscito: i titoli dei compiti ora sono nascosti');
       return;
     }
     $('#login-error').textContent = '';
@@ -1025,7 +1183,7 @@ function wireUi() {
       setLoginButton();
       dlg.close();
       connect();
-      toast('🔓 Benvenuto! Ora vedi titoli e attività');
+      toast('✅ Accesso fatto: ora vedi titoli e attività');
     } catch {
       $('#login-error').textContent = 'Il server non risponde: controlla la connessione e riprova.';
     } finally {
@@ -1039,6 +1197,7 @@ function wireUi() {
     if (e.key === 'h' || e.key === 'H') { select(null); home(); }
     if (e.key === 'n' || e.key === 'N') $('#btn-sky').click();
     if (e.key === 'g' || e.key === 'G') $('#btn-tour').click();
+    if (e.key === 'a' || e.key === 'A') $('#btn-panel').click();
   });
   setInterval(() => app.state && renderUi(), 30_000);
 }

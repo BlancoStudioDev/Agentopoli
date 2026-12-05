@@ -295,11 +295,13 @@ export class Person {
 
     // etichette
     this.tagEl = el('div', 'lbl tag far', '');
+    this.tagEl.dataset.person = '1';
     this.tag = new CSS2DObject(this.tagEl);
     this.tag.center.set(0.5, 1);
     this.tag.position.y = 2.2;
     g.add(this.tag);
     this.bubbleEl = el('div', 'lbl bubble', '');
+    this.bubbleEl.dataset.person = '1';
     this.bubble = new CSS2DObject(this.bubbleEl);
     this.bubble.center.set(0.5, 1);
     this.bubble.position.y = 2.62;
@@ -328,7 +330,11 @@ export class Person {
     this.bubble.visible = true;
   }
 
-  select(on) { this.ring.visible = on; }
+  select(on) {
+    this.ring.visible = on;
+    this.tagEl.dataset.sel = on ? '1' : '';
+    this.bubbleEl.dataset.sel = on ? '1' : '';
+  }
 
   get position() { return this.group.position; }
 

@@ -13,50 +13,49 @@
 <body>
   <div id="scene" aria-label="Base su Marte di Agentopoli, in 3D"></div>
 
-  <header class="hud hud-top">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">🚀</span>
-      <div>
-        <h1>Agentopoli</h1>
-        <p class="tagline">La base su Marte degli agenti</p>
-      </div>
+  <header class="topbar">
+    <div class="status" id="status">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M2.5 15.5c4-1.2 14.5-5.6 19-9"/></svg></span>
+      <span class="name">Agentopoli</span>
+      <span class="stats" id="stats" aria-live="polite"></span>
+      <span class="devices desk-only" id="devices"></span>
     </div>
-    <div class="chips" id="chips" aria-live="polite"></div>
-    <div class="toolbar">
-      <button class="icon-btn" id="btn-home" type="button" aria-label="Torna alla vista d'insieme" title="Vista d'insieme (H)">⌂</button>
-      <button class="icon-btn" id="btn-sky" type="button" aria-label="Cambia ora del giorno" title="Giorno / notte (N)">◐</button>
-      <button class="icon-btn" id="btn-tour" type="button" aria-label="Giro automatico" title="Giro automatico (G)" aria-pressed="false">⟳</button>
-      <button class="icon-btn" id="btn-login" type="button" aria-label="Accedi per vedere i dettagli" title="Accedi">🔒</button>
-    </div>
+    <nav class="tools" aria-label="Comandi">
+      <button class="tool" id="btn-home" type="button" aria-label="Torna alla vista d'insieme" data-tip="Vista d'insieme" data-kbd="H"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5"/><path d="M6 9.5V20h12V9.5"/></svg></button>
+      <button class="tool" id="btn-sky" type="button" aria-label="Cambia ora del giorno" data-tip="Ora del giorno" data-kbd="N"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 1 1 9.8 4a6.4 6.4 0 0 0 10.2 10.2z"/></svg></button>
+      <button class="tool desk-only" id="btn-tour" type="button" aria-label="Giro automatico" data-tip="Giro automatico" data-kbd="G" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V9h-4.5"/></svg></button>
+      <button class="tool desk-only" id="btn-panel" type="button" aria-label="Mostra o nascondi le attività" data-tip="Pannello attività" data-kbd="A" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/></svg></button>
+      <button class="tool" id="btn-login" type="button" aria-label="Accedi per vedere i dettagli" data-tip="Accedi"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg></button>
+    </nav>
   </header>
 
   <aside class="panel" id="panel" aria-label="Attività">
-    <button class="panel-handle" id="panel-handle" type="button" aria-label="Mostra o nascondi le attività" aria-expanded="true">
+    <div class="sheet-head" id="sheet-head">
       <span class="grip" aria-hidden="true"></span>
-      <span id="panel-summary">Al lavoro adesso</span>
-    </button>
-    <div class="panel-body">
-      <section>
-        <h2>Al lavoro adesso</h2>
-        <ul class="task-list" id="task-list"></ul>
-      </section>
-      <section>
-        <h2>Finiti da poco</h2>
-        <ul class="task-list done" id="done-list"></ul>
-      </section>
-      <section class="legend">
-        <h2>Chi è chi</h2>
+      <div class="tabs" role="tablist" aria-label="Elenco">
+        <button type="button" role="tab" id="tab-active" aria-selected="true" data-tab="active">Attivi <span class="count" id="n-active">0</span></button>
+        <button type="button" role="tab" id="tab-recent" aria-selected="false" data-tab="recent">Recenti <span class="count" id="n-recent">0</span></button>
+      </div>
+      <span class="waiting" id="n-waiting" hidden></span>
+    </div>
+    <div class="panel-body" id="panel-body">
+      <div class="devices mob-only" id="devices-m"></div>
+      <ul class="list" id="task-list" role="tabpanel" aria-labelledby="tab-active"></ul>
+      <ul class="list" id="done-list" role="tabpanel" aria-labelledby="tab-recent" hidden></ul>
+      <details class="legend">
+        <summary>Legenda</summary>
         <ul id="legend"></ul>
-      </section>
+      </details>
     </div>
   </aside>
 
   <section class="inspector" id="inspector" hidden aria-live="polite">
-    <button class="icon-btn close" id="inspector-close" type="button" aria-label="Chiudi scheda" title="Chiudi (Esc)">✕</button>
+    <button class="tool close" id="inspector-close" type="button" aria-label="Chiudi scheda" data-tip="Chiudi" data-kbd="Esc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
     <div id="inspector-body"></div>
   </section>
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
   <dialog id="login">
     <form method="dialog" id="login-form">
@@ -65,7 +64,7 @@
       <label for="login-pw">Password</label>
       <input id="login-pw" type="password" autocomplete="current-password" required minlength="8">
       <p class="form-error" id="login-error" role="alert"></p>
-      <div class="row">
+      <div class="row-btns">
         <button type="button" class="btn ghost" id="login-cancel">Annulla</button>
         <button type="submit" class="btn primary" id="login-submit">Entra</button>
       </div>
