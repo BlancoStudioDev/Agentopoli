@@ -120,7 +120,7 @@ async function boot() {
 
   // ── ciclo ──
   const clock = new THREE.Clock();
-  let idle = 0;
+  let idle = 0, edgeT = 1;
   controls.addEventListener('start', () => { idle = 0; });
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.1);
@@ -137,6 +137,8 @@ async function boot() {
     renderer.render(scene, camera);
     labels.render(scene, camera);
     declutter(labels.domElement);
+    edgeT += dt;
+    if (edgeT > 1.2) { edgeT = 0; sampleEdge(renderer); }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -145,6 +147,35 @@ async function boot() {
     l.classList.add('gone');
     setTimeout(() => l.remove(), 450);   // via dal DOM: Safari non deve più prenderne il colore per le sue barre
   }, 300);
+}
+
+// ── barre del browser (telefono): stesso colore della scena in alto e del foglio in basso ──
+// Safari 26 prende il colore delle sue barre dalle strisce .edge, e lo ricontrolla solo quando un elemento
+// cambia davvero: per questo, quando il colore cambia, le strisce vengono rimpiazzate con copie nuove.
+const touchUi = matchMedia('(hover: none) and (pointer: coarse)');
+const edge = { px: null, top: '', sky: '' };
+function sampleEdge(renderer) {
+  if (!touchUi.matches) return;
+  const gl = renderer.getContext();
+  const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+  if (!w || !h) return;
+  if (!edge.px || edge.px.length !== w * 4) edge.px = new Uint8Array(w * 4);
+  gl.readPixels(0, h - 2, w, 1, gl.RGBA, gl.UNSIGNED_BYTE, edge.px);   // seconda riga dall'alto, subito dopo il render
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < w * 4; i += 4) { r += edge.px[i]; g += edge.px[i + 1]; b += edge.px[i + 2]; }
+  const hex = '#' + [r, g, b].map((v) => Math.round(v / w).toString(16).padStart(2, '0')).join('');
+  const sky = document.documentElement.dataset.sky || '';
+  if (sky === edge.sky && edge.top && colorGap(hex, edge.top) < 10) return;
+  edge.top = hex;
+  edge.sky = sky;
+  document.documentElement.style.setProperty('--bar-top', hex);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', hex);
+  for (const e of document.querySelectorAll('.edge')) e.replaceWith(e.cloneNode());
+}
+function colorGap(a, b) {
+  let d = 0;
+  for (let i = 1; i < 7; i += 2) d = Math.max(d, Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
+  return d;
 }
 
 // ───────────────────────── camera ─────────────────────────
@@ -1050,7 +1081,7 @@ let sheetState = 'peek';
 function sheetY(state) {
   const p = $('#panel');
   const h = p.offsetHeight;
-  return state === 'full' ? 0 : state === 'half' ? Math.max(0, h - innerHeight * 0.5) : h - 64;
+  return state === 'full' ? 0 : state === 'half' ? Math.max(0, h - innerHeight * 0.5) : h - (parseFloat(getComputedStyle(p).getPropertyValue('--peek')) || 64);
 }
 function setSheet(state) {
   sheetState = state;

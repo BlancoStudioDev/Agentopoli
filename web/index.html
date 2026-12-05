@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#fbfaf8">
   <meta name="robots" content="noindex, nofollow">
   <title>Agentopoli</title>
   <meta name="description" content="La base su Marte dove lavorano gli agenti di Tommaso.">
@@ -74,6 +73,10 @@
 
   <div class="loading" id="loading"><span class="dot"></span> Atterraggio su Marte…</div>
   <noscript><p class="noscript">Agentopoli ha bisogno di JavaScript e WebGL.</p></noscript>
+  <!-- strisce ai bordi: Safari 26 colora la barra di stato e quella in basso con il loro colore -->
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="edge top" aria-hidden="true"></div>
+  <div class="edge bottom" aria-hidden="true"></div>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

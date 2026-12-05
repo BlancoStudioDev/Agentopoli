@@ -20,6 +20,9 @@
   --font-world: ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
   --gutter: max(12px, env(safe-area-inset-left));
   --top: max(12px, env(safe-area-inset-top));
+  --bar-top: #a55736;            /* colore della scena sotto la barra di stato (main.js lo legge dal 3D) */
+  --bar-bottom: var(--surface);  /* in basso continua il foglio delle attività */
+  --peek: 64px;                  /* parte visibile del foglio chiuso (telefono) */
 }
 :root[data-sky="night"] {
   --surface: #151922;
@@ -30,6 +33,8 @@
   --text-2: #a7aebc;
   --text-3: #767e8f;
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .35);
+  --bar-top: #1e0a0b;
+  --bar-bottom: var(--surface);
 }
 
 * { box-sizing: border-box; }
@@ -163,6 +168,19 @@ dialog input { height: 40px; padding: 0 12px; border-radius: var(--r-sm); border
 @keyframes drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes bob { from { transform: translateY(-4px); } to { transform: translateY(4px); } }
 
+/* barre del browser sui dispositivi touch. Safari 26 ignora theme-color e colora la barra di stato e quella in basso
+   con lo sfondo di un elemento fisso che tocca il bordo: due strisce piene, in alto il colore della scena
+   (con una sfumatura che la fa continuare nel 3D), in basso quello del foglio. */
+.edge, .scrim { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  :root { --peek: 76px; }       /* il foglio chiuso sale quanto la striscia in basso */
+  .edge { display: block; position: fixed; z-index: 30; left: 0; right: 0; height: 12px; pointer-events: none; }
+  .edge.top { top: 0; background-color: var(--bar-top); }
+  .edge.bottom { bottom: 0; background-color: var(--bar-bottom); }
+  .scrim { display: block; position: fixed; z-index: 1; left: 0; right: 0; top: 0; height: calc(var(--top) + var(--tool) + 28px); pointer-events: none;
+    background: linear-gradient(var(--bar-top) 12px, color-mix(in srgb, var(--bar-top) 45%, transparent) 40%, transparent); }
+}
+
 /* telefono */
 @media (max-width: 767.98px) {
   :root { --tool: 44px; }
@@ -172,16 +190,16 @@ dialog input { height: 40px; padding: 0 12px; border-radius: var(--r-sm); border
   .name { display: none; }
   .stats { padding-left: 0; border-left: 0; gap: 10px; }
   .tools { gap: 6px; }
-  .panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: calc(100dvh - var(--top) - var(--tool) - 16px); border-radius: 14px 14px 0 0; border-bottom: 0; transform: translateY(var(--sheet-y, calc(100% - 64px))); transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
+  .panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: calc(100dvh - var(--top) - var(--tool) - 16px); border-radius: 14px 14px 0 0; border-width: 1px 0 0; transform: translateY(var(--sheet-y, calc(100% - var(--peek)))); transition: transform 260ms cubic-bezier(.2, .8, .2, 1); }
   .panel.dragging { transition: none; }
   .sheet-head { display: grid; grid-template-columns: auto 1fr; align-items: center; row-gap: 8px; padding: 8px 14px 12px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
   .grip { display: block; grid-column: 1 / -1; justify-self: center; width: 36px; height: 4px; border-radius: 2px; background: var(--border); }
   .tabs button { height: 32px; }
   .waiting { justify-self: end; }
-  .panel-body { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .panel-body { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
   .devices.mob-only { gap: 16px; padding: 10px 14px; border-left: 0; border-bottom: 1px solid var(--border); }
   .row { padding: 12px 14px; }
-  .inspector { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom)); width: auto; max-height: 55dvh; }
+  .inspector { left: 8px; right: 8px; bottom: calc(var(--peek) + 8px + env(safe-area-inset-bottom)); width: auto; max-height: 55dvh; }
   /* sul telefono gli avvisi scendono da sotto la barra in alto: il foglio dal basso resta sempre libero */
   .toasts { top: calc(var(--top) + var(--tool) + 8px); bottom: auto; align-items: stretch; }
   .toast { animation-name: drop; }
