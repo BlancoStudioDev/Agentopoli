@@ -1659,7 +1659,7 @@ export function buildWorld(scene, cfg, quality) {
     for (const p of places.values()) for (const w of p.windows || []) w.material.emissiveIntensity = s.win;
     const night = s.stars > 0.5;
     document.documentElement.dataset.sky = night ? 'night' : 'day';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#16203a' : '#f2c7a1');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', night ? '#151922' : '#fbfaf8');   // = --surface
   }
   applySky();
   setInterval(applySky, 60_000);

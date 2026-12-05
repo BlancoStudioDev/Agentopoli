@@ -140,7 +140,11 @@ async function boot() {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  setTimeout(() => $('#loading').classList.add('gone'), 300);
+  setTimeout(() => {
+    const l = $('#loading');
+    l.classList.add('gone');
+    setTimeout(() => l.remove(), 450);   // via dal DOM: Safari non deve più prenderne il colore per le sue barre
+  }, 300);
 }
 
 // ───────────────────────── camera ─────────────────────────
@@ -1316,5 +1320,6 @@ function startDemo() {
 window.agentopoli = app;
 boot().catch((e) => {
   console.error(e);
-  $('#loading').innerHTML = '😵 La base non si è caricata. Ricarica la pagina; se succede ancora, WebGL potrebbe essere disattivato.';
+  const l = $('#loading');
+  if (l) l.innerHTML = '😵 La base non si è caricata. Ricarica la pagina; se succede ancora, WebGL potrebbe essere disattivato.';
 });
