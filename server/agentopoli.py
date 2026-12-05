@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""Agentopoli — server del villaggio degli agenti.
+
+Solo libreria standard. Ascolta su 127.0.0.1 (Apache fa da proxy HTTPS su agenti.blancostudio.dev).
+
+  python3 server/agentopoli.py serve [--port 8150]
+  python3 server/agentopoli.py password          imposta la password di accesso (chiude le sessioni)
+  python3 server/agentopoli.py token NOME        crea il token di un reporter (es. mac) e lo stampa una volta
+  python3 server/agentopoli.py state             stampa lo stato calcolato (debug)
+
+API
+  GET  /api/config            mondo (uffici, isole, consiglio)            pubblico
+  GET  /api/state             stato attuale                               pubblico, ma anonimo senza login
+  GET  /api/stream            stesso stato via Server-Sent Events
+  POST /api/login {password}  → cookie di sessione 30 giorni
+  POST /api/logout
+  POST /api/ingest            reporter remoti (Mac): Authorization: Bearer <token>
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+import unicodedata
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "server"))
+import collector  # noqa: E402
+
+WEB = ROOT / "web"
+DATA = ROOT / "data"
+CONFIG_PATH = ROOT / "config" / "world.json"
+AUTH_PATH = DATA / "auth.json"
+SESSIONS_PATH = DATA / "sessions.json"
+TOKENS_PATH = DATA / "tokens.json"
+
+SESSION_DAYS = 30
+POLL_SECONDS = 2.0
+REMOTE_STALE_SECONDS = 45
+MAX_STREAMS = 40
+COOKIE = "agentopoli_s"
+
+
+# ───────────────────────── utilità ─────────────────────────
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def load_json(p: Path, default):
+    try:
+        return json.loads(p.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def save_json(p: Path, data) -> None:
+    DATA.mkdir(mode=0o700, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    os.chmod(tmp, 0o600)
+    tmp.replace(p)
+
+
+def norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", s)
+
+
+def load_config() -> dict:
+    return json.loads(CONFIG_PATH.read_text())
+
+
+# ───────────────────────── auth ─────────────────────────
+
+def hash_password(pw: str, salt: bytes | None = None) -> dict:
+    salt = salt or secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return {"salt": salt.hex(), "hash": h.hex(), "algo": "scrypt-16384-8-1"}
+
+
+def check_password(pw: str) -> bool:
+    a = load_json(AUTH_PATH, None)
+    if not a:
+        return False
+    h = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(a["salt"]), n=2**14, r=8, p=1, dklen=32)
+    return hmac.compare_digest(h.hex(), a["hash"])
+
+
+class Sessions:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.data = load_json(SESSIONS_PATH, {})  # sha256(token) -> expiry epoch
+
+    def create(self) -> str:
+        tok = secrets.token_urlsafe(32)
+        with self.lock:
+            t = time.time()
+            self.data = {k: v for k, v in self.data.items() if v > t}
+            self.data[hashlib.sha256(tok.encode()).hexdigest()] = t + SESSION_DAYS * 86400
+            save_json(SESSIONS_PATH, self.data)
+        return tok
+
+    def valid(self, tok: str | None) -> bool:
+        if not tok:
+            return False
+        exp = self.data.get(hashlib.sha256(tok.encode()).hexdigest())
+        return bool(exp and exp > time.time())
+
+    def drop(self, tok: str | None) -> None:
+        if not tok:
+            return
+        with self.lock:
+            self.data.pop(hashlib.sha256(tok.encode()).hexdigest(), None)
+            save_json(SESSIONS_PATH, self.data)
+
+    def clear(self) -> None:
+        with self.lock:
+            self.data = {}
+            save_json(SESSIONS_PATH, self.data)
+
+
+class RateLimit:
+    def __init__(self, n=5, window=600):
+        self.n, self.window, self.hits, self.lock = n, window, {}, threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        t = time.time()
+        with self.lock:
+            lst = [x for x in self.hits.get(key, []) if x > t - self.window]
+            self.hits[key] = lst
+            return len(lst) < self.n
+
+    def fail(self, key: str) -> None:
+        with self.lock:
+            self.hits.setdefault(key, []).append(time.time())
+
+
+def token_env(tok: str | None) -> str | None:
+    if not tok:
+        return None
+    h = hashlib.sha256(tok.encode()).hexdigest()
+    for name, th in load_json(TOKENS_PATH, {}).items():
+        if hmac.compare_digest(th, h):
+            return name
+    return None
+
+
+# ───────────────────────── classificazione ─────────────────────────
+
+class Classifier:
+    TAG = re.compile(r"[@\[]\s*([a-z]+)\s*\]?")
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.offices = {o["id"]: o for o in cfg["offices"]}
+        self.kw = {o["id"]: [norm(k) for k in o.get("keywords", [])] for o in cfg["offices"]}
+        self.projects = {norm(k): v for k, v in cfg.get("projects", {}).items()}
+        self.providers = cfg.get("providers", {})
+        self.council_prefix = norm(cfg["council"].get("titlePrefix", "Consiglio"))
+        self.members = cfg["council"]["members"]
+
+    def _score(self, text: str, weight: int, scores: dict) -> None:
+        t = " " + norm(text) + " "
+        for oid, kws in self.kw.items():
+            for k in kws:
+                # parola che inizia con la radice (evita 'api' dentro 'capire')
+                if re.search(r"(?<![a-z0-9])" + re.escape(k), t):
+                    scores[oid] = scores.get(oid, 0) + weight
+
+    def specialty(self, title: str, first: str, project: str) -> str | None:
+        for src in (title, first[:80]):
+            for m in self.TAG.finditer(norm(src)):
+                if m.group(1) in self.offices:
+                    return m.group(1)
+        scores: dict[str, int] = {}
+        self._score(title, 3, scores)
+        self._score(first, 1, scores)
+        p = self.projects.get(norm(project))
+        if p:
+            scores[p] = scores.get(p, 0) + 2
+        if not scores:
+            return None
+        best = max(scores.items(), key=lambda kv: kv[1])
+        return best[0] if best[1] >= 2 else None
+
+    def place(self, task: dict) -> dict:
+        title, first, project = task.get("title", ""), task.get("firstText", ""), task.get("project", "")
+        spec = self.specialty(title, first, project)
+        prov = task.get("provider") or ""
+        island = (self.providers.get(prov) or {}).get("island", "claude")
+        if norm(title).startswith(self.council_prefix):
+            seat = next((m["id"] for m in self.members if m["provider"].split("_")[0] == prov.split("_")[0]), None)
+            return {"place": "consiglio", "seat": seat, "specialty": spec}
+        if island != "claude":
+            return {"place": island, "specialty": spec}
+        return {"place": spec or "coworking", "specialty": spec}
+
+
+# ───────────────────────── stato ─────────────────────────
+
+class World:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cfg = load_config()
+        self.cfg_mtime = CONFIG_PATH.stat().st_mtime
+        self.classifier = Classifier(self.cfg)
+        self.remote: dict[str, dict] = {}   # env -> {"snap":..., "seen": epoch}
+        self.local: dict = {"tasks": [], "today": []}
+        self.local_err: str | None = None
+        self.version = 0
+        self.full: dict = {}
+        self.public: dict = {}
+        self.cond = threading.Condition()
+
+    def reload_config_if_changed(self):
+        try:
+            m = CONFIG_PATH.stat().st_mtime
+            if m != self.cfg_mtime:
+                self.cfg = load_config()
+                self.classifier = Classifier(self.cfg)
+                self.cfg_mtime = m
+        except Exception as e:  # noqa: BLE001
+            print("config non valida:", e, file=sys.stderr)
+
+    def ingest(self, env: str, snap: dict):
+        with self.lock:
+            self.remote[env] = {"snap": snap, "seen": time.time()}
+        self.rebuild()
+
+    def poll_local(self):
+        try:
+            self.local = collector.collect(collector.default_db(), env="server")
+            self.local_err = None
+        except Exception as e:  # noqa: BLE001
+            self.local_err = f"{type(e).__name__}: {e}"
+
+    def rebuild(self):
+        self.reload_config_if_changed()
+        with self.lock:
+            envs = {"server": {"online": self.local_err is None, "lastSeen": collector._iso(now_utc()), "error": self.local_err}}
+            tasks = [dict(t) for t in self.local.get("tasks", [])]
+            today = list(self.local.get("today", []))
+            for env, r in self.remote.items():
+                fresh = time.time() - r["seen"] < REMOTE_STALE_SECONDS
+                envs[env] = {"online": fresh, "lastSeen": collector._iso(datetime.fromtimestamp(r["seen"], timezone.utc))}
+                if fresh:
+                    for t in r["snap"].get("tasks", []):
+                        t = dict(t)
+                        t["env"] = env
+                        tasks.append(t)
+                    today += r["snap"].get("today", [])
+
+        for t in tasks:
+            t.update(self.classifier.place(t))
+            # il cellulare usa T3 Code di blancoserver: lo mostriamo come dispositivo a sé
+            t["device"] = "mobile" if t.get("via") == "mobile" else t["env"]
+            for h in t.get("helpers", []):
+                h["specialty"] = self.classifier.specialty(h.get("title", ""), h.get("text", ""), "")
+                h.pop("text", None)
+            t.pop("firstText", None)
+
+        stats: dict[str, int] = {}
+        for r in today:
+            pl = self.classifier.place({"title": r["title"], "project": r["project"], "provider": r["provider"], "firstText": ""})
+            stats[pl["place"]] = stats.get(pl["place"], 0) + 1
+
+        state = {
+            "now": collector._iso(now_utc()),
+            "envs": envs,
+            "tasks": sorted(tasks, key=lambda t: t.get("startedAt") or ""),
+            "todayByPlace": stats,
+            "todayTotal": len(today),
+            "council": {"active": bool(self.cfg["council"].get("active")),
+                        "inSession": any(t["place"] == "consiglio" and t["state"] in ("working", "waiting", "queued") for t in tasks)},
+        }
+        public = dict(state)
+        public["tasks"] = [self._redact(t) for t in tasks]
+        public["tasks"].sort(key=lambda t: t.get("startedAt") or "")
+        sig = json.dumps([state["tasks"], stats, state["council"], {k: v["online"] for k, v in envs.items()}],
+                         sort_keys=True, default=str)
+        with self.cond:
+            changed = sig != getattr(self, "_sig", None)
+            self._sig = sig
+            self.full, self.public = state, public
+            if changed:
+                self.version += 1
+            self.cond.notify_all()
+
+    @staticmethod
+    def _redact(t: dict) -> dict:
+        keep = ("id", "env", "device", "via", "provider", "model", "state", "place", "seat", "specialty",
+                "parentId", "startedAt", "endedAt")
+        r = {k: t.get(k) for k in keep}
+        # id anonimo ma stabile (non rivela l'id del thread)
+        r["id"] = "t" + hashlib.sha256(("agentopoli" + t["id"]).encode()).hexdigest()[:12]
+        if t.get("parentId"):
+            r["parentId"] = "t" + hashlib.sha256(("agentopoli" + t["parentId"]).encode()).hexdigest()[:12]
+        r["title"] = None
+        r["project"] = None
+        r["activity"] = {"kind": (t.get("activity") or {}).get("kind", "think"), "text": ""}
+        r["helpers"] = [{"title": None, "specialty": h.get("specialty")} for h in t.get("helpers", [])]
+        return r
+
+    def loop(self):
+        while True:
+            self.poll_local()
+            self.rebuild()
+            time.sleep(POLL_SECONDS)
+
+
+WORLD: World
+SESSIONS: Sessions
+LOGIN_RL = RateLimit()
+STREAMS = threading.BoundedSemaphore(MAX_STREAMS)
+
+
+# ───────────────────────── HTTP ─────────────────────────
+
+SEC_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                               "script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Agentopoli/1.0"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        if os.environ.get("AGENTOPOLI_ACCESS_LOG"):
+            super().log_message(fmt, *args)
+
+    # helpers
+    def client_ip(self) -> str:
+        # Apache aggiunge l'IP vero in fondo: i valori prima possono essere falsificati dal client
+        xf = self.headers.get("X-Forwarded-For")
+        return (xf.split(",")[-1].strip() if xf else self.client_address[0])
+
+    def cookie(self, name: str) -> str | None:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return v
+        return None
+
+    def authed(self) -> bool:
+        return SESSIONS.valid(self.cookie(COOKIE))
+
+    def send(self, code: int, body: bytes, ctype: str, extra: dict | None = None, cache: str = "no-store"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        for k, v in SEC_HEADERS.items():
+            self.send_header(k, v)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def json(self, code: int, obj, extra: dict | None = None):
+        self.send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8", extra)
+
+    def body_json(self, limit=2_000_000):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > limit:
+            raise ValueError("corpo mancante o troppo grande")
+        return json.loads(self.rfile.read(n))
+
+    def secure_cookie(self) -> str:
+        proto = self.headers.get("X-Forwarded-Proto", "")
+        return "; Secure" if proto == "https" else ""
+
+    # routes
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/api/config":
+            return self.json(200, public_config(WORLD.cfg))
+        if path == "/api/me":
+            return self.json(200, {"authed": self.authed(), "passwordSet": AUTH_PATH.exists()})
+        if path == "/api/state":
+            return self.json(200, WORLD.full if self.authed() else WORLD.public)
+        if path == "/api/stream":
+            return self.stream()
+        if path == "/healthz":
+            return self.json(200, {"ok": True, "version": WORLD.version})
+        return self.static(path)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        try:
+            if path == "/api/login":
+                ip = self.client_ip()
+                if not LOGIN_RL.allow(ip):
+                    return self.json(429, {"error": "Troppi tentativi: riprova tra qualche minuto."})
+                data = self.body_json(10_000)
+                if not check_password(str(data.get("password", ""))):
+                    LOGIN_RL.fail(ip)
+                    return self.json(401, {"error": "Password non corretta."})
+                tok = SESSIONS.create()
+                c = f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_DAYS * 86400}{self.secure_cookie()}"
+                return self.json(200, {"ok": True}, {"Set-Cookie": c})
+            if path == "/api/logout":
+                SESSIONS.drop(self.cookie(COOKIE))
+                return self.json(200, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{self.secure_cookie()}"})
+            if path == "/api/ingest":
+                auth = self.headers.get("Authorization", "")
+                env = token_env(auth[7:].strip() if auth.startswith("Bearer ") else None)
+                if not env:
+                    return self.json(401, {"error": "token non valido"})
+                snap = self.body_json()
+                if not isinstance(snap.get("tasks"), list):
+                    return self.json(400, {"error": "formato non valido"})
+                snap["tasks"] = snap["tasks"][:200]
+                snap["today"] = (snap.get("today") or [])[:2000]
+                WORLD.ingest(env, snap)
+                return self.json(200, {"ok": True, "env": env})
+        except (ValueError, json.JSONDecodeError) as e:
+            return self.json(400, {"error": str(e)})
+        return self.json(404, {"error": "non trovato"})
+
+    def stream(self):
+        if not STREAMS.acquire(blocking=False):
+            return self.json(503, {"error": "troppe connessioni"})
+        try:
+            authed = self.authed()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "keep-alive")
+            for k, v in SEC_HEADERS.items():
+                self.send_header(k, v)
+            self.end_headers()
+            seen = -1
+            last_beat = 0.0
+            deadline = time.time() + 3600  # il browser si riconnette da solo
+            while time.time() < deadline:
+                with WORLD.cond:
+                    if WORLD.version == seen:
+                        WORLD.cond.wait(timeout=15)
+                    v = WORLD.version
+                    st = WORLD.full if authed else WORLD.public
+                if v != seen:
+                    payload = json.dumps(st, ensure_ascii=False)
+                    self.wfile.write(f"event: state\ndata: {payload}\n\n".encode())
+                    self.wfile.flush()
+                    seen = v
+                    last_beat = time.time()
+                elif time.time() - last_beat > 14:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    last_beat = time.time()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+        finally:
+            STREAMS.release()
+            self.close_connection = True
+
+    def static(self, path: str):
+        if path in ("", "/"):
+            path = "/index.html"
+        p = (WEB / path.lstrip("/")).resolve()
+        if not str(p).startswith(str(WEB.resolve())) or not p.is_file() or p.name.startswith("."):
+            return self.json(404, {"error": "non trovato"})
+        ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript",):
+            ctype += "; charset=utf-8"
+        cache = "public, max-age=604800, immutable" if "/vendor/" in str(p) else "no-cache"
+        return self.send(200, p.read_bytes(), ctype, cache=cache)
+
+
+def public_config(cfg: dict) -> dict:
+    c = json.loads(json.dumps(cfg))
+    for o in c["offices"]:
+        o.pop("keywords", None)
+    c.pop("projects", None)
+    return c
+
+
+# ───────────────────────── CLI ─────────────────────────
+
+def cmd_serve(a):
+    global WORLD, SESSIONS
+    mimetypes.add_type("application/javascript", ".js")
+    mimetypes.add_type("text/css", ".css")
+    WORLD = World()
+    SESSIONS = Sessions()
+    WORLD.poll_local()
+    WORLD.rebuild()
+    threading.Thread(target=WORLD.loop, daemon=True).start()
+    srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    srv.daemon_threads = True
+    print(f"Agentopoli su http://{a.host}:{a.port}", flush=True)
+    srv.serve_forever()
+
+
+def cmd_password(a):
+    pw = os.environ.get("AGENTOPOLI_PASSWORD") or getpass.getpass("Nuova password: ")
+    if len(pw) < 8:
+        sys.exit("almeno 8 caratteri")
+    if not os.environ.get("AGENTOPOLI_PASSWORD") and getpass.getpass("Ripeti: ") != pw:
+        sys.exit("le password non coincidono")
+    save_json(AUTH_PATH, hash_password(pw))
+    Sessions().clear()
+    print("Password salvata (solo l'hash). Sessioni aperte chiuse.")
+
+
+def cmd_token(a):
+    tok = "ag_" + secrets.token_urlsafe(32)
+    t = load_json(TOKENS_PATH, {})
+    t[a.name] = hashlib.sha256(tok.encode()).hexdigest()
+    save_json(TOKENS_PATH, t)
+    out = DATA / f".token-{a.name}"
+    out.write_text(tok + "\n")
+    os.chmod(out, 0o600)
+    print(f"Token per '{a.name}' salvato in {out} (copialo sul dispositivo in ~/.agentopoli-token).")
+
+
+def cmd_state(a):
+    global WORLD
+    WORLD = World()
+    WORLD.poll_local()
+    WORLD.rebuild()
+    print(json.dumps(WORLD.full, ensure_ascii=False, indent=2))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="agentopoli")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("serve")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=int(os.environ.get("AGENTOPOLI_PORT", 8150)))
+    s.set_defaults(fn=cmd_serve)
+    sub.add_parser("password").set_defaults(fn=cmd_password)
+    t = sub.add_parser("token")
+    t.add_argument("name")
+    t.set_defaults(fn=cmd_token)
+    sub.add_parser("state").set_defaults(fn=cmd_state)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

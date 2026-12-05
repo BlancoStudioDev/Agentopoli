@@ -1,0 +1,15 @@
+[Unit]
+Description=Agentopoli - il villaggio 3D degli agenti (agenti.blancostudio.dev)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/agentopoli
+ExecStart=/usr/bin/python3 %h/code/agentopoli/server/agentopoli.py serve --port 8150
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

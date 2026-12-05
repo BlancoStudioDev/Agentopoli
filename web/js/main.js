@@ -1,0 +1,942 @@
+// Agentopoli: regia del villaggio. Riceve lo stato live dal server e muove gli abitanti.
+import { OrbitControls } from '../vendor/addons/controls/OrbitControls.js';
+import { CSS2DRenderer } from '../vendor/addons/renderers/CSS2DRenderer.js';
+import { THREE, polar, deg, hashStr, rng, clamp, lerp, smooth, el, esc, reducedMotion } from './kit.js';
+import { buildWorld, PLAZA_R, RING_R, MAIN_R } from './world.js';
+import { Person, activityBubble, animFor, ACTIVITY } from './people.js';
+
+const $ = (s) => document.querySelector(s);
+const NAMES = ['Ada', 'Bea', 'Carlo', 'Dario', 'Elsa', 'Furio', 'Gaia', 'Ivo', 'Luca', 'Mara', 'Nina', 'Olga', 'Pino', 'Rosa', 'Teo', 'Ugo', 'Vera', 'Zeno', 'Irene', 'Sara', 'Leo', 'Marta', 'Enzo', 'Lia'];
+const HAIR = ['#3b2a20', '#6b4226', '#1f1f1f', '#c47a2c', '#8a3b2a', '#d8b26e', '#4a4a4a'];
+const SKIN = ['#f2c9a0', '#e8b38a', '#d9a27a', '#c88a62', '#f5d0b0', '#a8714e'];
+const STATE_LABEL = { working: 'Al lavoro', waiting: 'Ti aspetta', queued: 'In coda', done: 'Finito', failed: 'Errore', stopped: 'Interrotto' };
+const ACTIVE = new Set(['working', 'waiting', 'queued']);
+
+const app = {
+  cfg: null, state: null, authed: false, world: null, places: null,
+  actors: new Map(),   // taskId -> { person, place, slot, helpers, task, phase, until }
+  people: new Map(),   // personId -> Person
+  residents: new Map(),// placeId -> Person (residente fisso)
+  members: new Map(),  // memberId -> Person
+  selected: null,      // {type:'place'|'person', id}
+  first: true,
+};
+
+// ───────────────────────── avvio ─────────────────────────
+
+async function boot() {
+  const coarse = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
+  const quality = { shadow: coarse ? 1024 : 2048, dpr: Math.min(devicePixelRatio || 1, coarse ? 1.75 : 2) };
+  const [cfg, me] = await Promise.all([
+    fetch('api/config').then((r) => r.json()),
+    fetch('api/me').then((r) => r.json()).catch(() => ({ authed: false })),
+  ]);
+  app.cfg = cfg;
+  app.authed = !!me.authed;
+  setLoginButton();
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(quality.dpr);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  $('#scene').appendChild(renderer.domElement);
+
+  const labels = new CSS2DRenderer();
+  labels.setSize(innerWidth, innerHeight);
+  Object.assign(labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+  $('#scene').appendChild(labels.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.5, 1500);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 8;
+  controls.maxDistance = 190;
+  controls.maxPolarAngle = deg(80);
+  controls.screenSpacePanning = false;
+  controls.autoRotateSpeed = 0.5;
+
+  const world = buildWorld(scene, cfg, quality);
+  app.world = world;
+  app.places = world.places;
+  app.scene = scene;
+  app.camera = camera;
+  app.controls = controls;
+  app.renderer = renderer;
+
+  spawnResidents();
+  home(false);
+
+  // ── interazione ──
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; stopTour(); });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+    ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const targets = [...world.pickables, ...[...app.people.values()].map((p) => p.hit)];
+    const hit = ray.intersectObjects(targets, false)[0];
+    if (!hit) return select(null);
+    const pick = hit.object.userData.pick;
+    select(pick, true);
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const targets = [...world.pickables, ...[...app.people.values()].map((p) => p.hit)];
+    renderer.domElement.style.cursor = ray.intersectObjects(targets, false).length ? 'pointer' : 'grab';
+  });
+
+  const fit = () => {
+    camera.aspect = innerWidth / innerHeight;
+    // su schermi larghi il pannello a destra copre una fetta: spostiamo il centro della vista a sinistra
+    const panel = innerWidth > 760 && !$('#panel').classList.contains('collapsed') ? $('#panel').offsetWidth + 16 : 0;
+    if (panel) camera.setViewOffset(innerWidth, innerHeight, panel / 2, 0, innerWidth, innerHeight);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+    labels.setSize(innerWidth, innerHeight);
+  };
+  app.fit = fit;
+  addEventListener('resize', fit);
+  fit();
+
+  wireUi();
+  if (new URLSearchParams(location.search).has('demo')) startDemo(); else connect();
+  const fromHash = () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (app.places.has(id)) select({ type: 'place', id }, true);
+  };
+  addEventListener('hashchange', fromHash);
+  setTimeout(fromHash, 400);
+
+  // ── ciclo ──
+  const clock = new THREE.Clock();
+  let idle = 0;
+  controls.addEventListener('start', () => { idle = 0; });
+  function frame() {
+    const dt = Math.min(clock.getDelta(), 0.1);
+    const t = clock.elapsedTime;
+    idle += dt;
+    if (app.fly) stepFly(dt);
+    controls.update();
+    world.tick(dt, t, camera);
+    for (const p of app.people.values()) p.update(dt, t);
+    directorTick(dt, t);
+    const far = camera.position.distanceTo(controls.target) > 70;
+    app.far = far;
+    document.body.classList.toggle('hide-far', far);
+    renderer.render(scene, camera);
+    labels.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  setTimeout(() => $('#loading').classList.add('gone'), 300);
+}
+
+// ───────────────────────── camera ─────────────────────────
+
+function overview() {
+  const aspect = innerWidth / innerHeight;
+  if (aspect < 0.8) return { target: new THREE.Vector3(0, 0, -4), pos: new THREE.Vector3(0, 128, 72) }; // telefono in verticale
+  const d = clamp(165 / Math.min(aspect, 1.7), 112, 195);
+  return { target: new THREE.Vector3(0, 0, -2), pos: new THREE.Vector3(0, d * 0.62, d * 0.78) };
+}
+
+function home(animate = true) {
+  const o = overview();
+  if (animate) flyTo(o.target, o.pos);
+  else { app.camera.position.copy(o.pos); app.controls.target.copy(o.target); }
+}
+
+function flyTo(target, pos) {
+  app.fly = { t: 0, fromT: app.controls.target.clone(), fromP: app.camera.position.clone(), toT: target.clone(), toP: pos.clone(), dur: reducedMotion ? 0.01 : 1.1 };
+}
+
+function stepFly(dt) {
+  const f = app.fly;
+  f.t += dt / f.dur;
+  const k = smooth(clamp(f.t, 0, 1));
+  app.controls.target.lerpVectors(f.fromT, f.toT, k);
+  app.camera.position.lerpVectors(f.fromP, f.toP, k);
+  if (f.t >= 1) app.fly = null;
+}
+
+function focusOn(point, dist = 22) {
+  const dir = app.camera.position.clone().sub(app.controls.target).setY(0).normalize();
+  if (!isFinite(dir.x)) dir.set(0, 0, 1);
+  const pos = point.clone().add(dir.multiplyScalar(dist * 0.8)).add(new THREE.Vector3(0, dist * 0.6, 0));
+  flyTo(point.clone().setY(point.y + 1), pos);
+}
+
+// inquadra un edificio dal davanti (dal lato aperto), leggermente dall'alto
+function focusPlace(pl) {
+  const dist = pl.kind === 'council' ? 30 : pl.kind === 'lab' ? 28 : pl.kind === 'coworking' ? 20 : 19;
+  const front = pl.kind === 'coworking' ? new THREE.Vector3(0, 0, 1) : pl.center.clone().setY(0).negate().normalize();
+  const target = pl.center.clone().add(new THREE.Vector3(0, pl.kind === 'lab' ? 3 : 1.5, 0));
+  const up = pl.kind === 'lab' ? 0.42 : 0.62;
+  const pos = target.clone().addScaledVector(front, dist * 0.85).add(new THREE.Vector3(0, dist * up, 0));
+  flyTo(target, pos);
+}
+
+function stopTour() {
+  if (app.controls.autoRotate) {
+    app.controls.autoRotate = false;
+    $('#btn-tour').setAttribute('aria-pressed', 'false');
+  }
+}
+
+// ───────────────────────── abitanti ─────────────────────────
+
+function lookFor(office) {
+  const a = office.agent || {};
+  return { shirt: office.color, accent: office.roof, skin: a.skin, hair: a.hair, accessory: a.accessory };
+}
+
+function addPerson(p) {
+  app.scene.add(p.group);
+  app.people.set(p.id, p);
+  return p;
+}
+
+function spawnResidents() {
+  const r = rng(5);
+  for (const o of app.cfg.offices) {
+    const place = app.places.get(o.id);
+    const p = addPerson(new Person({ id: `res-${o.id}`, name: o.agent.name, role: o.agent.role, home: o.id, kind: 'resident', ...lookFor(o), tie: o.id === 'legale' ? '#5b4a91' : null }));
+    p.group.position.copy(place.doorW).add(new THREE.Vector3((r() - 0.5) * 3, 0, (r() - 0.5) * 3));
+    app.residents.set(o.id, p);
+  }
+  const cw = app.places.get('coworking');
+  const claudio = addPerson(new Person({ id: 'res-coworking', name: 'Claudio', role: 'Generalista', home: 'coworking', shirt: '#e0875a', accent: '#b8613a', accessory: 'glasses', hair: '#3b2a20' }));
+  claudio.group.position.copy(cw.doorW);
+  app.residents.set('coworking', claudio);
+
+  const homes = { claudeAgent: 'consiglio', antigravity: 'antigravity', opencode: 'opencode' };
+  for (const m of app.cfg.council.members) {
+    const homeId = homes[m.provider] || 'consiglio';
+    const place = app.places.get(homeId);
+    const p = addPerson(new Person({
+      id: `mem-${m.id}`, name: m.name, role: m.seat, home: homeId, kind: 'member',
+      shirt: m.color, accent: m.color, accessory: m.accessory, coat: m.provider !== 'claudeAgent', hair: HAIR[hashStr(m.id) % HAIR.length],
+    }));
+    p.member = m;
+    p.group.position.copy(place.doorW);
+    app.members.set(m.id, p);
+    if (homeId !== 'consiglio') app.residents.set(homeId, p);
+  }
+}
+
+function makeWorker(task, place) {
+  const h = hashStr(task.id);
+  const r = rng(h);
+  const name = NAMES[h % NAMES.length];
+  const prov = app.cfg.providers[task.provider] || {};
+  const spec = app.cfg.offices.find((o) => o.id === task.specialty);
+  let opts;
+  if (place.kind === 'lab') {
+    opts = { shirt: prov.color || place.color, accent: place.color, coat: true, accessory: spec ? spec.agent.accessory : 'goggles' };
+  } else if (place.kind === 'council') {
+    const m = app.cfg.council.members.find((x) => x.id === task.seat);
+    opts = { shirt: m ? m.color : '#e0875a', accessory: m ? m.accessory : 'crown', coat: !!m && m.provider !== 'claudeAgent' };
+  } else if (place.kind === 'office') {
+    opts = lookFor(place.cfg);
+  } else {
+    opts = { shirt: prov.color || '#e0875a', accessory: spec ? spec.agent.accessory : 'cap', accent: prov.color };
+  }
+  const p = new Person({
+    name, role: spec ? spec.agent.role : 'Agente', kind: 'worker', ...opts,
+    skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)],
+  });
+  return addPerson(p);
+}
+
+function poof(pos, n = 10) {
+  if (reducedMotion) return;
+  for (let i = 0; i < n; i++) {
+    app.world.puffs.emit(pos.clone().add(new THREE.Vector3(0, 0.8, 0)), {
+      size: 0.4, ttl: 0.8, grow: 0.8,
+      v: new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3),
+    });
+  }
+}
+
+const CONFETTI = ['#ff8fa3', '#ffd166', '#7ee0c3', '#8a7cf0', '#5b8def'].map((c) => new THREE.MeshToonMaterial({ color: c }));
+function confetti(pos) {
+  if (reducedMotion) return;
+  for (let i = 0; i < 26; i++) {
+    app.world.sparkles.emit(pos.clone().add(new THREE.Vector3(0, 2, 0)), {
+      material: CONFETTI[i % CONFETTI.length], size: 0.18, ttl: 1.6, grow: -0.05, gravity: 6,
+      v: new THREE.Vector3((Math.random() - 0.5) * 4, 3 + Math.random() * 3, (Math.random() - 0.5) * 4),
+    });
+  }
+}
+
+// ───────────────────────── percorsi ─────────────────────────
+
+const angleOf = (p) => (Math.atan2(p.x, p.z) * 180) / Math.PI;
+
+function labOf(pos) {
+  for (const p of app.places.values()) {
+    if (p.kind === 'lab' && Math.hypot(pos.x - p.island.center.x, pos.z - p.island.center.z) < p.island.radius + 1.5) return p;
+  }
+  return null;
+}
+
+function insidePlace(pos) {
+  if (Math.hypot(pos.x, pos.z) < PLAZA_R) return null;
+  for (const p of app.places.values()) {
+    if (p.kind === 'lab') continue;
+    const r = p.kind === 'council' ? 10.5 : p.kind === 'coworking' ? 0 : 5.2;
+    if (pos.distanceTo(p.center) < r) return p;
+  }
+  return null;
+}
+
+function arc(from, to) {
+  let d = to - from;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  const n = Math.max(1, Math.ceil(Math.abs(d) / 25));
+  const pts = [];
+  for (let i = 1; i <= n; i++) pts.push(polar(from + (d * i) / n, RING_R));
+  return pts;
+}
+
+function bridgePts(lab, outward) {
+  const pts = [];
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+    const kk = outward ? k : 1 - k;
+    const p = lab.bridgeIn.clone().lerp(lab.bridgeOut, kk);
+    p.y = k === 0 || k === 1 ? 0 : lab.bridgeArc(kk) + 0.1;
+    pts.push(p);
+  }
+  return pts;
+}
+
+function labUp(lab, slot) {
+  if (slot.world.y < 1) return [slot.world];
+  if (lab.levitate) {
+    const up = lab.doorW.clone(); up.y = slot.world.y;
+    const front = lab.toWorld(new THREE.Vector3(slot.local.x, slot.local.y, lab.D / 2 + 0.4));
+    return [up, front, slot.world];
+  }
+  return [lab.stairsW.bottom, lab.stairsW.top, lab.stairsW.inside, slot.world];
+}
+
+function labDown(lab, pos) {
+  if (pos.y < 1) return [lab.doorW];
+  if (lab.levitate) {
+    const front = pos.clone(); front.copy(lab.toWorld(new THREE.Vector3(0, pos.y, lab.D / 2 + 0.4)));
+    const up = lab.doorW.clone(); up.y = pos.y;
+    return [front, up, lab.doorW];
+  }
+  return [lab.stairsW.inside, lab.stairsW.top, lab.stairsW.bottom, lab.doorW];
+}
+
+// dest: { place, slot } oppure { point }
+function route(from, dest) {
+  const pts = [];
+  const destLab = dest.place?.kind === 'lab' ? dest.place : dest.point ? labOf(dest.point) : null;
+  const fromLab = labOf(from);
+  if (fromLab && fromLab === destLab) {
+    if (dest.slot) {
+      if (from.distanceTo(fromLab.center) < 6 && Math.abs(from.y - dest.slot.world.y) < 0.5) return [dest.slot.world];
+      pts.push(...labDown(fromLab, from), ...labUp(fromLab, dest.slot));
+    } else {
+      if (from.distanceTo(fromLab.center) < 6) pts.push(...labDown(fromLab, from));
+      pts.push(dest.point);
+    }
+    return pts;
+  }
+  // già davanti alla porta giusta: entra e basta
+  if (!fromLab && !destLab && dest.place && dest.slot && dest.place.kind !== 'coworking' && from.distanceTo(dest.place.doorW) < 6) {
+    return [dest.place.doorW, dest.slot.world];
+  }
+  let ang;
+  if (fromLab) {
+    if (from.distanceTo(fromLab.center) < 6) pts.push(...labDown(fromLab, from));
+    else pts.push(fromLab.bridgeOut);
+    pts.push(...bridgePts(fromLab, false));
+    ang = fromLab.angle;
+    pts.push(polar(ang, PLAZA_R - 1));
+  } else {
+    const inside = insidePlace(from);
+    if (inside && dest.place === inside && dest.slot) return [dest.slot.world];
+    if (inside) { pts.push(inside.doorW); ang = inside.angle; } else ang = angleOf(from);
+    if (Math.hypot(from.x, from.z) > PLAZA_R - 1 || inside) pts.push(polar(ang, PLAZA_R - 1));
+  }
+  const destAng = destLab ? destLab.angle : dest.place ? (dest.place.kind === 'coworking' ? 0 : dest.place.angle) : angleOf(dest.point);
+  pts.push(polar(ang, RING_R), ...arc(ang, destAng));
+  if (destLab) {
+    pts.push(polar(destAng, PLAZA_R - 1), ...bridgePts(destLab, true));
+    if (dest.slot) pts.push(destLab.doorW, ...labUp(destLab, dest.slot));
+    else pts.push(dest.point);
+  } else if (dest.place) {
+    if (dest.place.kind !== 'coworking') pts.push(polar(destAng, PLAZA_R - 1));
+    pts.push(dest.place.doorW, dest.slot.world);
+  } else {
+    pts.push(dest.point);
+  }
+  return pts;
+}
+
+function wanderPoint(p) {
+  const home = app.places.get(p.home);
+  const r = Math.random();
+  if (home?.kind === 'lab') {
+    const a = Math.random() * Math.PI * 2;
+    const c = home.island.center;
+    const pt = new THREE.Vector3(c.x + Math.cos(a) * (home.island.radius - 2.5), 0, c.z + Math.sin(a) * (home.island.radius - 2.5));
+    if (pt.distanceTo(home.center) < 7.5) return home.doorW.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 2));
+    return r < 0.75 ? pt : polar(Math.random() * 360, 4.5 + Math.random() * 5.5);
+  }
+  if (home && r < 0.35) {
+    const j = new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4);
+    return (home.kind === 'council' ? polar(home.angle, PLAZA_R + 1.5) : home.doorW.clone()).add(j);
+  }
+  return polar(Math.random() * 360, 4.5 + Math.random() * 5.5);
+}
+
+// ───────────────────────── regia ─────────────────────────
+
+function freeSlot(place, task) {
+  const taken = new Set([...app.actors.values()].filter((a) => a.place === place && a.slot).map((a) => a.slot));
+  if (place.kind === 'council' && task.seat) {
+    const s = place.slots.find((x) => x.seat === task.seat && !taken.has(x));
+    if (s) return s;
+  }
+  return place.slots.find((s) => !taken.has(s) && s.sit && !s.seat) || place.slots.find((s) => !taken.has(s)) || place.slots[place.slots.length - 1];
+}
+
+function isFree(p) {
+  return p && ![...app.actors.values()].some((a) => a.person === p);
+}
+
+function personFor(task, place) {
+  if (place.kind === 'council') {
+    const m = app.members.get(task.seat);
+    if (m && isFree(m)) return m;
+  } else {
+    const res = app.residents.get(place.id);
+    if (res && isFree(res)) return res;
+  }
+  const w = makeWorker(task, place);
+  // gli aiutanti nuovi arrivano con uno sbuffo in piazza
+  const spawn = place.kind === 'lab' ? place.doorW.clone() : polar(place.kind === 'coworking' ? 0 : place.angle, PLAZA_R - 1.5);
+  w.group.position.copy(spawn);
+  poof(spawn);
+  return w;
+}
+
+function sync(state) {
+  const prev = app.state;
+  app.state = state;
+  const tasks = state.tasks || [];
+  const seen = new Set();
+  for (const t of tasks) {
+    seen.add(t.id);
+    const place = app.places.get(t.place) || app.places.get('coworking');
+    let a = app.actors.get(t.id);
+    const was = a?.task?.state;
+    if (!a) {
+      if (!ACTIVE.has(t.state) && !app.first) continue; // già finito: niente omino, solo in lista
+      if (!ACTIVE.has(t.state)) continue;
+      const person = personFor(t, place);
+      const slot = freeSlot(place, t);
+      a = { person, place, slot, helpers: [], task: t, phase: 'going' };
+      app.actors.set(t.id, a);
+      person.task = t;
+      person.hurry = true;
+      person.walkTo(route(person.position.clone(), { place, slot }), () => {
+        a.phase = 'working';
+        person.hurry = false;
+        person.sitAt(slot);
+      });
+      if (!app.first) toast(`🏃 ${esc(person.name)} va al lavoro${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
+    }
+    a.task = t;
+    a.person.task = t;
+    if (was && was !== t.state) {
+      if (t.state === 'waiting') toast(`✋ ${esc(a.person.name)} ti sta aspettando${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
+      if (t.state === 'done') toast(`✅ ${esc(a.person.name)} ha finito${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
+      if (t.state === 'failed') toast(`❌ ${esc(a.person.name)} si è bloccato`);
+    }
+    if (!ACTIVE.has(t.state) && a.phase !== 'leaving' && a.phase !== 'ending') {
+      a.phase = 'ending';
+      a.until = performance.now() + 6000;
+      if (t.state === 'done') confetti(a.person.position);
+    }
+    syncHelpers(a);
+  }
+  for (const [id, a] of app.actors) {
+    if (!seen.has(id) && a.phase !== 'leaving') release(id, a);
+  }
+  app.first = false;
+  renderUi(prev);
+}
+
+function syncHelpers(a) {
+  const want = ACTIVE.has(a.task.state) && a.phase === 'working' ? (a.task.helpers || []) : [];
+  while (a.helpers.length > want.length) {
+    const h = a.helpers.pop();
+    poof(h.position, 6);
+    app.people.delete(h.id);
+    h.dispose();
+  }
+  while (a.helpers.length < want.length) {
+    const i = a.helpers.length;
+    const spec = app.cfg.offices.find((o) => o.id === want[i].specialty);
+    const h = addPerson(new Person({
+      kind: 'helper', scale: 0.68, name: '', shirt: spec ? spec.color : '#c3cbe0', accessory: spec ? spec.agent.accessory : 'cap',
+      skin: SKIN[i % SKIN.length], hair: HAIR[(i + 2) % HAIR.length], tag: '',
+    }));
+    const base = a.slot.world;
+    const ang = a.slot.facingW + Math.PI + (i - (want.length - 1) / 2) * 0.7;
+    h.group.position.set(base.x + Math.sin(ang) * 1.3, base.y, base.z + Math.cos(ang) * 1.3);
+    h.facing = Math.atan2(base.x - h.group.position.x, base.z - h.group.position.z);
+    h.group.rotation.y = h.facing;
+    h.anim = 'type';
+    poof(h.position, 6);
+    a.helpers.push(h);
+  }
+  a.helpers.forEach((h, i) => {
+    const w = want[i];
+    h.say(app.authed && w?.title ? `👥 ${esc(w.title)}` : '👥 aiuta', 'dim');
+  });
+}
+
+function release(id, a) {
+  app.actors.delete(id);
+  for (const h of a.helpers) { poof(h.position, 6); app.people.delete(h.id); h.dispose(); }
+  a.helpers = [];
+  const p = a.person;
+  p.task = null;
+  p.say('');
+  p.anim = 'idle';
+  if (p.kind === 'worker') {
+    // esce, torna in piazza e sparisce con uno sbuffo
+    const exit = polar(a.place.kind === 'lab' ? a.place.angle : (a.place.kind === 'coworking' ? 0 : a.place.angle), PLAZA_R - 2);
+    const pts = a.place.kind === 'lab' ? [...labDown(a.place, p.position), a.place.bridgeOut] : route(p.position.clone(), { point: exit });
+    p.walkTo(pts, () => { poof(p.position); app.people.delete(p.id); p.dispose(); if (app.selected?.id === p.id) select(null); });
+  } else {
+    p.walkTo(route(p.position.clone(), { point: wanderPoint(p) }), () => { p.pause = 2 + Math.random() * 3; });
+  }
+}
+
+function directorTick(dt) {
+  const now = performance.now();
+  const busy = new Map();
+  for (const [id, a] of app.actors) {
+    const p = a.person;
+    const t = a.task;
+    if (a.phase === 'working') {
+      p.anim = animFor(t);
+      busy.set(a.place.id, (busy.get(a.place.id) || 0) + (ACTIVE.has(t.state) ? 1 : 0));
+    } else if (a.phase === 'ending') {
+      p.anim = t.state === 'done' ? 'celebrate' : 'sad';
+      if (p.mode === 'sit') p.mode = 'stand';
+      if (now > a.until) release(id, a);
+    }
+    const b = activityBubble(t, app.authed);
+    if (app.far && a.phase !== 'going') { p.say(b.icon, b.cls + ' icon'); }
+    else if (a.phase === 'going') p.say(t.state === 'waiting' ? b.html : '🏃 arrivo!', t.state === 'waiting' ? 'ask' : 'dim');
+    else p.say(b.html, b.cls);
+    const dev = app.cfg.devices[t.device]?.icon || '';
+    p.setTag(`${dev} ${esc(p.name)}`);
+    p.tagEl.classList.remove('far');
+    // schermo acceso alla scrivania
+    const scr = a.slot?.desk?.userData?.screen;
+    if (scr) {
+      const on = a.phase === 'working' && ACTIVE.has(t.state);
+      const flick = on ? 0.75 + Math.sin(now / 90 + p.t0) * 0.25 : 0;
+      scr.material.color.copy(on ? a.slot.desk.userData.screenColor : new THREE.Color('#33415c'));
+      if (on) scr.material.color.multiplyScalar(flick + 0.25);
+    }
+  }
+  // in seduta il presidente va al suo seggio anche senza un compito suo
+  const council = app.places.get('consiglio');
+  const pres = app.members.get('opus');
+  if (council && pres && app.state) {
+    const inSession = !!app.state.council?.inSession;
+    if (inSession && isFree(pres) && !pres.presiding) {
+      pres.presiding = true;
+      const seat = council.slots.find((s) => s.seat === 'opus');
+      if (seat) pres.walkTo(route(pres.position.clone(), { place: council, slot: seat }), () => { if (pres.presiding) { pres.sitAt(seat); pres.anim = 'chat'; } });
+    } else if ((!inSession || !isFree(pres)) && pres.presiding) {
+      pres.presiding = false;
+      if (pres.mode === 'sit') pres.mode = 'stand';
+    }
+    if (pres.presiding) {
+      pres.say(app.far ? '🔔' : '🔔 presiede il consiglio', 'dim');
+      if (pres.mode === 'sit') pres.anim = 'chat';
+    }
+  }
+  // chi non lavora gironzola
+  for (const p of app.people.values()) {
+    if (p.kind === 'helper' || p.kind === 'worker') continue;
+    if (!isFree(p) || p.presiding) continue;
+    p.setTag(esc(p.name));
+    p.tagEl.classList.add('far');
+    if (p.mode === 'walk') { p.say(''); continue; }
+    if (p.mode === 'sit') p.mode = 'stand';
+    p.anim = 'idle';
+    p.pause -= dt;
+    if (p.pause <= 0) {
+      p.pause = 3 + Math.random() * 6;
+      if (Math.random() < 0.15) p.say(['☕', '🎵', '💭', '👋', '🙂'][Math.floor(Math.random() * 5)], 'dim');
+      else { p.say(''); p.walkTo(route(p.position.clone(), { point: wanderPoint(p) }), () => {}); }
+    }
+  }
+  // contatori sulle insegne
+  for (const pl of app.places.values()) {
+    const n = busy.get(pl.id) || 0;
+    pl.busy = n;
+    const badge = pl.sign.element.querySelector('.n');
+    if (badge) { badge.hidden = n === 0; badge.textContent = n; }
+  }
+  if (council && app.state) {
+    council.inSession = !!app.state.council?.inSession;
+    const active = app.state.council?.active;
+    council.status.element.textContent = council.inSession ? '🔔 in seduta' : active ? 'a riposo' : 'non ancora attivo';
+  }
+}
+
+// ───────────────────────── dati live ─────────────────────────
+
+let es = null;
+let pollTimer = null;
+function connect() {
+  if (es) es.close();
+  clearInterval(pollTimer);
+  es = new EventSource('api/stream');
+  es.addEventListener('state', (e) => { try { sync(JSON.parse(e.data)); } catch (err) { console.error(err); } });
+  es.onerror = () => {
+    // il browser riprova da solo; intanto chiediamo lo stato a mano
+    if (!pollTimer) pollTimer = setInterval(() => fetch('api/state').then((r) => r.json()).then(sync).catch(() => {}), 5000);
+  };
+  es.onopen = () => { clearInterval(pollTimer); pollTimer = null; };
+}
+
+// ───────────────────────── interfaccia ─────────────────────────
+
+function modelLabel(m) {
+  if (!m) return '';
+  const known = { 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-fable-5-2': 'Claude Fable 5.2', 'gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'opencode/deepseek-v4.1-flash-free': 'DeepSeek V4.1 Flash' };
+  return known[m] || m.replace(/^opencode\//, '');
+}
+
+function ago(iso) {
+  if (!iso) return '';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 60) return 'ora';
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}
+
+function placeName(id) { return app.places.get(id)?.name || 'Coworking'; }
+
+function taskCard(t) {
+  const a = app.actors.get(t.id);
+  const place = app.places.get(t.place);
+  const prov = app.cfg.providers[t.provider] || {};
+  const dev = app.cfg.devices[t.device] || {};
+  const title = app.authed && t.title ? esc(t.title) : `Compito riservato · ${esc(placeName(t.place))}`;
+  const who = a ? esc(a.person.name) : esc(place?.cfg?.agent?.name || placeName(t.place));
+  const act = ACTIVE.has(t.state) ? activityBubble(t, app.authed).html : esc(STATE_LABEL[t.state] || t.state);
+  const li = el('li');
+  const b = el('button', `task ${t.state}`);
+  b.type = 'button';
+  b.innerHTML = `<span class="ava" style="border-color:${prov.color || '#ccc'}">${place?.icon || '☕'}</span>
+    <span><span class="t">${title}</span><span class="s">${who} · ${act}</span></span>
+    <span class="meta"><span title="${esc(dev.label || '')}">${dev.icon || ''}</span><span>${ago(t.startedAt)}</span></span>`;
+  b.addEventListener('click', () => {
+    const act2 = app.actors.get(t.id);
+    if (act2) select({ type: 'person', id: act2.person.id }, true);
+    else select({ type: 'place', id: t.place }, true);
+  });
+  li.appendChild(b);
+  return li;
+}
+
+function renderUi() {
+  const s = app.state;
+  if (!s) return;
+  const tasks = s.tasks || [];
+  const active = tasks.filter((t) => ACTIVE.has(t.state)).sort((a, b) => (a.state === 'waiting' ? -1 : 0) - (b.state === 'waiting' ? -1 : 0));
+  const done = tasks.filter((t) => !ACTIVE.has(t.state)).reverse();
+  const waiting = active.filter((t) => t.state === 'waiting').length;
+
+  const chips = [];
+  chips.push(`<span class="chip"><span class="dot ${active.length ? 'on' : ''}"></span>${active.length} al lavoro</span>`);
+  if (waiting) chips.push(`<span class="chip warn"><span class="dot"></span>${waiting} ti aspetta${waiting > 1 ? 'no' : ''}</span>`);
+  chips.push(`<span class="chip">✅ ${s.todayTotal || 0} compiti oggi</span>`);
+  const envs = s.envs || {};
+  chips.push(`<span class="chip" title="T3 Code su blancoserver"><span class="dot ${envs.server?.online ? 'on' : ''}"></span>🖥️ blancoserver</span>`);
+  chips.push(`<span class="chip" title="${envs.mac ? (envs.mac.online ? 'collegato' : 'ultimo contatto ' + ago(envs.mac.lastSeen) + ' fa') : 'reporter non ancora installato'}"><span class="dot ${envs.mac?.online ? 'on' : ''}"></span>💻 MacBook</span>`);
+  chips.push(`<span class="chip" title="Il cellulare usa T3 Code di blancoserver"><span class="dot ${envs.server?.online ? 'on' : ''}"></span>📱 Cellulare</span>`);
+  $('#chips').innerHTML = chips.join('');
+
+  const list = $('#task-list');
+  list.replaceChildren(...(active.length ? active.map(taskCard) : [el('li', 'empty', 'Tutti tranquilli: nessun agente al lavoro. Avvia un thread su T3 Code e guarda chi si alza dalla sedia.')]));
+  const dl = $('#done-list');
+  dl.replaceChildren(...(done.length ? done.slice(0, 8).map(taskCard) : [el('li', 'empty', 'Ancora niente negli ultimi 20 minuti.')]));
+  $('#panel-summary').textContent = active.length ? `${active.length} al lavoro${waiting ? ` · ${waiting} ti aspetta` : ''}` : 'Nessuno al lavoro';
+  if (app.selected) renderInspector();
+}
+
+function renderLegend() {
+  const items = [];
+  const seenP = new Set();
+  for (const [id, p] of Object.entries(app.cfg.providers)) {
+    if (seenP.has(p.label)) continue;
+    seenP.add(p.label);
+    if (id === 'codex') continue;
+    items.push(`<li><span class="sw" style="background:${p.color}"></span>${esc(p.label)}</li>`);
+  }
+  for (const d of Object.values(app.cfg.devices)) items.push(`<li>${d.icon} ${esc(d.label)}</li>`);
+  $('#legend').innerHTML = items.join('');
+}
+
+function select(pick, fly = false) {
+  for (const p of app.people.values()) p.select(false);
+  app.selected = pick;
+  if (!pick) { $('#inspector').hidden = true; return; }
+  if (pick.type === 'person') {
+    const p = app.people.get(pick.id);
+    if (!p) return select(null);
+    p.select(true);
+    if (fly) focusOn(p.position, 16);
+  } else if (fly) {
+    const pl = app.places.get(pick.id);
+    focusPlace(pl);
+  }
+  renderInspector();
+}
+
+function tasksAt(id) { return (app.state?.tasks || []).filter((t) => t.place === id); }
+
+function renderInspector() {
+  const pick = app.selected;
+  const box = $('#inspector-body');
+  let html = '';
+  if (pick.type === 'place') {
+    const pl = app.places.get(pick.id);
+    const c = pl.cfg;
+    const now = tasksAt(pl.id).filter((t) => ACTIVE.has(t.state));
+    const today = app.state?.todayByPlace?.[pl.id] || 0;
+    html += `<h3>${pl.icon} ${esc(pl.name)}</h3>`;
+    if (pl.kind === 'office') html += `<div class="sub">${esc(c.agent.name)} · ${esc(c.agent.role)}</div>`;
+    if (pl.kind === 'lab') html += `<div class="sub">${esc(c.model || '')}</div>`;
+    html += `<p>${esc(c.description || '')}</p>`;
+    html += `<dl><dt>Ora</dt><dd>${now.length ? `${now.length} al lavoro` : 'tranquillo'}</dd><dt>Oggi</dt><dd>${today} compiti</dd></dl>`;
+    if (pl.kind === 'council') {
+      const st = app.state?.council || {};
+      html += `<ul class="members">${c.members.map((m) => `<li><span class="sw" style="width:12px;height:12px;border-radius:4px;background:${m.color}"></span><strong>${esc(m.name)}</strong> · ${esc(m.seat)}</li>`).join('')}</ul>`;
+      html += `<div class="howto">${st.inSession ? '🔔 Il consiglio è <strong>in seduta</strong>.' : st.active ? 'Il consiglio è pronto.' : 'Per ora è solo da guardare.'} Quando vuoi una revisione scrivi in un thread T3 Code <strong>«usa il consiglio»</strong>: Opus convoca Gemini 4 Hydrogen e DeepSeek, raccoglie i pareri e scrive il verdetto.</div>`;
+    } else if (pl.kind === 'office') {
+      html += `<div class="howto">Per chiamare ${esc(c.agent.name)}: in un thread scrivi <strong>«chiedi all'agente ${esc(c.id)}…»</strong> oppure inizia il messaggio con <code>@${esc(c.id)}</code>. In Claude Code è il subagente <code>${esc(c.id)}</code>.</div>`;
+    } else if (pl.kind === 'lab') {
+      html += `<div class="howto">Qui lavorano i compiti delegati a ${esc(c.model || c.name)}. Il mestiere di ogni ricercatore si vede dal cappello.</div>`;
+    }
+    if (now.length && app.authed) html += `<p style="margin-top:10px">${now.map((t) => '• ' + esc(t.title)).join('<br>')}</p>`;
+  } else {
+    const p = app.people.get(pick.id);
+    if (!p) return;
+    const t = p.task;
+    const home = app.places.get(p.home);
+    html += `<h3>${esc(p.name || 'Aiutante')}</h3><div class="sub">${esc(p.role || '')}${home ? ' · ' + esc(home.name) : ''}</div>`;
+    if (p.member) html += `<p>${esc(p.member.role)}</p>`;
+    if (t) {
+      const b = activityBubble(t, app.authed);
+      html += `<dl>
+        <dt>Stato</dt><dd><span class="badge ${t.state}">${esc(STATE_LABEL[t.state] || t.state)}</span></dd>
+        <dt>Compito</dt><dd>${app.authed && t.title ? esc(t.title) : 'riservato (accedi per vederlo)'}</dd>
+        <dt>Adesso</dt><dd>${b.html}</dd>
+        <dt>Dove</dt><dd>${esc(placeName(t.place))}</dd>
+        <dt>Modello</dt><dd>${esc(modelLabel(t.model))}</dd>
+        <dt>Da</dt><dd>${esc(app.cfg.devices[t.device]?.icon || '')} ${esc(app.cfg.devices[t.device]?.label || t.device)}${app.authed && t.project ? ' · ' + esc(t.project) : ''}</dd>
+        <dt>Da quanto</dt><dd>${ago(t.startedAt)}</dd>
+        ${t.helpers?.length ? `<dt>Aiutanti</dt><dd>${t.helpers.length}</dd>` : ''}
+      </dl>`;
+    } else {
+      html += `<p>Si gode la piazza. Appena arriva un compito per ${home ? esc(home.name) : 'lui'} si mette al lavoro.</p>`;
+    }
+  }
+  box.innerHTML = html;
+  $('#inspector').hidden = false;
+}
+
+function toast(html) {
+  const t = el('div', 'toast', html);
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.classList.add('out'), 4200);
+  setTimeout(() => t.remove(), 4600);
+  while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+}
+
+function setLoginButton() {
+  const b = $('#btn-login');
+  b.textContent = app.authed ? '🔓' : '🔒';
+  b.title = app.authed ? 'Esci' : 'Accedi per vedere i dettagli';
+  b.setAttribute('aria-label', b.title);
+}
+
+const SKY_MODES = ['auto', 'day', 'dusk', 'night'];
+let skyIdx = 0;
+
+function wireUi() {
+  renderLegend();
+  $('#btn-home').addEventListener('click', () => { select(null); home(); });
+  $('#btn-sky').addEventListener('click', () => {
+    skyIdx = (skyIdx + 1) % SKY_MODES.length;
+    app.world.setSky(SKY_MODES[skyIdx]);
+    toast({ auto: '🕰️ Ora vera di Milano', day: '☀️ Giorno', dusk: '🌇 Tramonto', night: '🌙 Notte' }[SKY_MODES[skyIdx]]);
+  });
+  $('#btn-tour').addEventListener('click', () => {
+    const on = !app.controls.autoRotate;
+    app.controls.autoRotate = on;
+    $('#btn-tour').setAttribute('aria-pressed', String(on));
+    if (on) { select(null); home(); }
+  });
+  $('#inspector-close').addEventListener('click', () => select(null));
+  $('#panel-handle').addEventListener('click', () => {
+    const p = $('#panel');
+    const c = p.classList.toggle('collapsed');
+    $('#panel-handle').setAttribute('aria-expanded', String(!c));
+  });
+  if (innerWidth <= 760) { $('#panel').classList.add('collapsed'); $('#panel-handle').setAttribute('aria-expanded', 'false'); }
+
+  const dlg = $('#login');
+  $('#btn-login').addEventListener('click', async () => {
+    if (app.authed) {
+      await fetch('api/logout', { method: 'POST' });
+      app.authed = false;
+      setLoginButton();
+      connect();
+      toast('🔒 Sei uscito: i titoli dei compiti ora sono nascosti');
+      return;
+    }
+    $('#login-error').textContent = '';
+    $('#login-pw').value = '';
+    dlg.showModal();
+  });
+  $('#login-cancel').addEventListener('click', () => dlg.close());
+  $('#login-pw').addEventListener('input', () => { $('#login-error').textContent = ''; });
+  $('#login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#login-submit');
+    btn.disabled = true;
+    try {
+      const r = await fetch('api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#login-pw').value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { $('#login-error').textContent = j.error || 'Accesso non riuscito: riprova.'; return; }
+      app.authed = true;
+      setLoginButton();
+      dlg.close();
+      connect();
+      toast('🔓 Benvenuto! Ora vedi titoli e attività');
+    } catch {
+      $('#login-error').textContent = 'Il server non risponde: controlla la connessione e riprova.';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLInputElement) return;
+    if (e.key === 'Escape') select(null);
+    if (e.key === 'h' || e.key === 'H') { select(null); home(); }
+    if (e.key === 'n' || e.key === 'N') $('#btn-sky').click();
+    if (e.key === 'g' || e.key === 'G') $('#btn-tour').click();
+  });
+  setInterval(() => app.state && renderUi(), 30_000);
+}
+
+
+// ───────────────────────── modalità dimostrazione (?demo) ─────────────────────────
+
+function startDemo() {
+  app.authed = true;
+  const titles = {
+    legale: ['Rivedi la convenzione Next Leaders', 'Privacy policy per Fluxo', 'Clausole NDA per OnionRings'],
+    seo: ['Audit SEO di blancostudio.dev', 'Sitemap e JSON-LD per Bazaar', 'Keyword per la landing GENZ'],
+    ingegneria: ['Refactor API di UniSearch', 'Test del retrieval Milvus', 'Fix del parser orari UniMi'],
+    informatica: ['Nuovo sottodominio con HTTPS', 'Backup notturno del server', 'Installa il connettore MCP'],
+    ricerca: ['Prezzi case a Rho', 'Riassunto paper sul RAG', 'Confronto bici gravel'],
+    design: ['Mondo 3D degli agenti', 'Nuovo logo OnionRings', 'Slide per la presentazione'],
+    finanza: ['Agevolazioni fiscali under 30', 'Budget mensile dicembre'],
+    salute: ['Piano ripetute VO2max', 'Analisi sonno della settimana'],
+    coworking: ['Meteo di domani', 'Bozza mail a Ringo'],
+  };
+  const kinds = ['terminal', 'edit', 'web', 'think', 'write', 'tool', 'search', 'memory'];
+  const texts = { terminal: 'npm run build', edit: 'world.js', web: 'prezzi case Rho 2026', tool: 'seoscope · page_audit', search: 'cerca nei file', memory: 'memoria · recall' };
+  const devices = ['server', 'mobile', 'mac'];
+  let n = 0;
+  const tasks = new Map();
+  const mk = (place, provider, extra = {}) => {
+    const office = place === 'opencode' || place === 'antigravity' ? app.cfg.offices[Math.floor(Math.random() * app.cfg.offices.length)].id : place;
+    const pool = titles[office] || titles.coworking;
+    const k = kinds[Math.floor(Math.random() * kinds.length)];
+    const t = {
+      id: `demo-${++n}`, env: 'server', device: devices[n % 3], via: 'desktop', provider, model: provider === 'opencode' ? 'opencode/deepseek-v4.1-flash-free' : provider === 'antigravity' ? 'gemini-4-hydrogen' : 'claude-opus-5-5',
+      project: 'demo', title: pool[Math.floor(Math.random() * pool.length)], state: 'working', activity: { kind: k, text: texts[k] || '' },
+      helpers: [], parentId: null, startedAt: new Date().toISOString(), endedAt: null, place, specialty: office === 'coworking' ? null : office, seat: null, ...extra,
+    };
+    tasks.set(t.id, t);
+    return t;
+  };
+  // situazione iniziale
+  for (const id of ['legale', 'seo', 'ingegneria', 'informatica', 'ricerca', 'design', 'coworking']) mk(id, 'claudeAgent');
+  mk('opencode', 'opencode'); mk('opencode', 'opencode'); mk('antigravity', 'antigravity');
+  const ing = [...tasks.values()].find((t) => t.place === 'ingegneria');
+  ing.helpers = [{ title: 'Esplora il codice', specialty: 'ingegneria' }, { title: 'Scrive i test', specialty: 'ingegneria' }];
+  [...tasks.values()].find((t) => t.place === 'legale').state = 'waiting';
+  let council = false;
+  const push = () => sync({
+    now: new Date().toISOString(), envs: { server: { online: true }, mac: { online: true, lastSeen: new Date().toISOString() } },
+    tasks: [...tasks.values()], todayByPlace: { seo: 4, legale: 2, ingegneria: 6, ricerca: 9 }, todayTotal: 27,
+    council: { active: true, inSession: council },
+  });
+  push();
+  let tick = 0;
+  setInterval(() => {
+    tick++;
+    for (const t of tasks.values()) {
+      if (t.state === 'working' && Math.random() < 0.35) { const k = kinds[Math.floor(Math.random() * kinds.length)]; t.activity = { kind: k, text: texts[k] || '' }; }
+      if (t.state === 'done' || t.state === 'failed') { if (Date.now() - Date.parse(t.endedAt) > 15000) tasks.delete(t.id); continue; }
+      if (Math.random() < 0.06) { t.state = Math.random() < 0.85 ? 'done' : 'failed'; t.endedAt = new Date().toISOString(); }
+      else if (t.state === 'waiting' && Math.random() < 0.2) t.state = 'working';
+    }
+    if (tick % 3 === 0 && [...tasks.values()].filter((t) => ACTIVE.has(t.state)).length < 12) {
+      const r = Math.random();
+      if (r < 0.2) mk('opencode', 'opencode');
+      else if (r < 0.32) mk('antigravity', 'antigravity');
+      else mk(['legale', 'seo', 'ingegneria', 'informatica', 'ricerca', 'design', 'finanza', 'salute', 'coworking'][Math.floor(Math.random() * 9)], 'claudeAgent');
+    }
+    if (tick % 12 === 4) {
+      council = true;
+      mk('consiglio', 'claudeAgent', { seat: 'opus', title: 'Consiglio · Opus · revisione Agentopoli' });
+      mk('consiglio', 'antigravity', { seat: 'gemini', title: 'Consiglio · Gemini · revisione Agentopoli' });
+      mk('consiglio', 'opencode', { seat: 'deepseek', title: 'Consiglio · DeepSeek · revisione Agentopoli' });
+    }
+    if (tick % 12 === 10) {
+      council = false;
+      for (const t of tasks.values()) if (t.place === 'consiglio' && ACTIVE.has(t.state)) { t.state = 'done'; t.endedAt = new Date().toISOString(); }
+    }
+    push();
+  }, 3000);
+  toast('🎬 Modalità dimostrazione: dati inventati');
+}
+
+window.agentopoli = app;
+boot().catch((e) => {
+  console.error(e);
+  $('#loading').innerHTML = '😵 Il villaggio non si è caricato. Ricarica la pagina; se succede ancora, WebGL potrebbe essere disattivato.';
+});
