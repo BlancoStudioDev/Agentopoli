@@ -40,6 +40,16 @@ Uffici, colori, parole chiave, membri del consiglio e mappatura progetto → uff
 4. altrimenti punteggio delle parole chiave (titolo ×3, primo messaggio ×1) + progetto (`projects`, +2);
 5. nessun ufficio chiaro → Coworking.
 
+## Quartiere dei progetti
+
+Ogni progetto di T3 Code ha la sua **bolla**, costruita (con il cantiere) la prima volta che qualcuno ci
+lavora e poi mai demolita: le bolle stanno in `data/city.json`, ognuna con il suo lotto lungo uno dei sei
+viali che partono dalla piazza. Quando due o più agenti lavorano nello stesso momento sullo stesso progetto
+si trasferiscono tutti nella sua bolla (coworking del progetto) e ci restano finché il loro thread non finisce;
+da soli restano nel loro modulo. Restano fuori i thread senza progetto («No project») e il Consiglio.
+Senza login i nomi dei progetti sono nascosti («Progetto 3»). Regole in `city` di `world.json`
+(`exclude`, `teamMin`).
+
 ## Agenti specializzati
 
 Sorgente unica in `agents/prompts/*.md`. `bash deploy/install-agents.sh` li installa come

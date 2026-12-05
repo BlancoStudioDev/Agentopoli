@@ -55,7 +55,7 @@ async function boot() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 8;
-  controls.maxDistance = 260;
+  controls.maxDistance = 330;
   controls.maxPolarAngle = deg(80);
   controls.screenSpacePanning = false;
   controls.autoRotateSpeed = 0.5;
@@ -131,7 +131,7 @@ async function boot() {
     world.tick(dt, t, camera);
     for (const p of app.people.values()) p.update(dt, t);
     directorTick(dt, t);
-    const far = camera.position.distanceTo(controls.target) > 70;
+    const far = camera.position.distanceTo(controls.target) > 85;
     app.far = far;
     document.body.classList.toggle('hide-far', far);
     renderer.render(scene, camera);
@@ -146,8 +146,8 @@ async function boot() {
 
 function overview() {
   const aspect = innerWidth / innerHeight;
-  if (aspect < 0.8) return { target: new THREE.Vector3(0, 0, -4), pos: new THREE.Vector3(0, 128, 72) }; // telefono in verticale
-  const d = clamp(165 / Math.min(aspect, 1.7), 112, 195);
+  if (aspect < 0.8) return { target: new THREE.Vector3(0, 0, -4), pos: new THREE.Vector3(0, 215, 112) }; // telefono in verticale
+  const d = clamp(218 / Math.min(aspect, 1.7), 148, 258);
   return { target: new THREE.Vector3(0, 0, -4), pos: new THREE.Vector3(0, d * 0.52, d * 0.84) };
 }
 
@@ -179,8 +179,10 @@ function focusOn(point, dist = 22) {
 
 // inquadra un edificio dal davanti (dal lato aperto), leggermente dall'alto
 function focusPlace(pl) {
-  const dist = pl.kind === 'council' ? 30 : pl.kind === 'lab' ? 28 : pl.kind === 'coworking' ? 20 : 19;
-  const front = pl.kind === 'coworking' ? new THREE.Vector3(0, 0, 1) : pl.center.clone().setY(0).negate().normalize();
+  const dist = pl.kind === 'council' ? 30 : pl.kind === 'lab' ? 28 : pl.kind === 'coworking' ? 20 : pl.kind === 'bubble' ? 17 : 19;
+  const front = pl.kind === 'coworking' ? new THREE.Vector3(0, 0, 1)
+    : pl.kind === 'bubble' ? pl.foot.clone().sub(pl.center).setY(0).normalize()
+      : pl.center.clone().setY(0).negate().normalize();
   const target = pl.center.clone().add(new THREE.Vector3(0, pl.kind === 'lab' ? 3 : 1.5, 0));
   const up = pl.kind === 'lab' ? 0.34 : 0.62;
   const pos = target.clone().addScaledVector(front, dist * 0.85).add(new THREE.Vector3(0, dist * up, 0));
@@ -272,6 +274,8 @@ function makeWorker(task, place) {
     opts = { shirt: m ? m.color : '#e0875a', accessory: m ? m.accessory : 'crown', coat: !!m && m.provider !== 'claudeAgent' };
   } else if (place.kind === 'office') {
     opts = lookFor(place.cfg);
+  } else if (place.kind === 'bubble' && app.places.get(task.office)?.kind === 'office') {
+    opts = lookFor(app.places.get(task.office).cfg);
   } else {
     opts = { shirt: prov.color || '#e0875a', accessory: spec ? spec.agent.accessory : 'cap', accent: prov.color };
   }
@@ -319,7 +323,7 @@ function insidePlace(pos) {
   if (Math.hypot(pos.x, pos.z) < PLAZA_R) return null;
   for (const p of app.places.values()) {
     if (p.kind === 'lab') continue;
-    const r = p.kind === 'council' ? 10.5 : p.kind === 'coworking' ? 0 : 5.2;
+    const r = p.kind === 'council' ? 10.5 : p.kind === 'coworking' ? 0 : p.kind === 'bubble' ? 5.0 : 5.2;
     if (pos.distanceTo(p.center) < r) return p;
   }
   return null;
@@ -417,7 +421,7 @@ function route(from, dest) {
       return inside.kind === 'council' ? [...councilOut(inside, from), ...slotPts(inside, dest.slot)] : [dest.slot.world];
     }
     if (inside?.kind === 'council') pts.push(...councilOut(inside, from));
-    if (inside) { pts.push(inside.doorW); ang = inside.angle; } else ang = angleOf(from);
+    if (inside) { pts.push(inside.doorW); if (inside.kind === 'bubble') pts.push(inside.foot); ang = inside.angle; } else ang = angleOf(from);
     if (Math.hypot(from.x, from.z) > PLAZA_R - 1 || inside) pts.push(polar(ang, PLAZA_R - 1));
   }
   const destAng = destLab ? destLab.angle : dest.place ? (dest.place.kind === 'coworking' ? 0 : dest.place.angle) : angleOf(dest.point);
@@ -428,6 +432,7 @@ function route(from, dest) {
     else pts.push(dest.point);
   } else if (dest.place) {
     if (dest.place.kind !== 'coworking') pts.push(polar(destAng, PLAZA_R - 1));
+    if (dest.place.kind === 'bubble') pts.push(dest.place.foot);   // lungo il viale fino alla bolla
     pts.push(dest.place.doorW, ...slotPts(dest.place, dest.slot));
   } else {
     pts.push(dest.point);
@@ -501,7 +506,7 @@ function personFor(task, place) {
     const m = app.members.get(task.seat) || app.crew.get(task.seat);
     if (m && isFree(m) && !task.crew) return m;
   } else if (!task.crew) {
-    const res = app.residents.get(place.id);
+    const res = app.residents.get(place.kind === 'bubble' ? task.office : place.id);
     if (res && isFree(res)) return res;
   }
   const w = makeWorker(task, place);
@@ -512,9 +517,39 @@ function personFor(task, place) {
   return w;
 }
 
+// la città cresce: le bolle nuove compaiono (con il cantiere se sono appena nate)
+function syncCity(list) {
+  for (const b of list || []) {
+    let pl = app.places.get('bolla:' + b.id);
+    if (!pl) {
+      const fresh = !app.first && b.builtAt && Date.now() - Date.parse(b.builtAt) < 180000;
+      pl = app.world.addBubble(b, { animate: fresh });
+      if (fresh) toast(`🏗️ Nuova bolla nel Quartiere dei progetti: ${esc(b.name)}`);
+    }
+    pl.cfg = b;
+    app.world.renameBubble(pl, b.name);
+  }
+}
+
+// un task cambia posto (per esempio si forma un team sul progetto): l'astronauta si sposta
+function relocate(a, t) {
+  const np = app.places.get(t.place);
+  if (!np || np === a.place) return;
+  const p = a.person;
+  const slot = freeSlot(np, t);
+  a.place = np;
+  a.slot = slot;
+  a.phase = 'going';
+  p.hurry = true;
+  if (p.mode === 'sit') p.mode = 'stand';
+  p.walkTo(pathFrom(p, { place: np, slot }), () => { a.phase = 'working'; p.hurry = false; p.sitAt(slot); });
+  if (!app.first && np.kind === 'bubble') toast(`🫧 ${esc(p.name)} raggiunge il team in ${esc(np.name)}`);
+}
+
 function sync(state) {
   const prev = app.state;
   app.state = state;
+  syncCity(state.city);
   const tasks = state.tasks || [];
   const seen = new Set();
   for (const t of tasks) {
@@ -549,6 +584,7 @@ function sync(state) {
     }
     a.task = t;
     a.person.task = t;
+    if (ACTIVE.has(t.state) && (a.phase === 'working' || a.phase === 'going') && t.place !== a.place.id && !(a.slot === a.person.bench)) relocate(a, t);
     if (was && was !== t.state) {
       if (t.state === 'waiting') toast(`✋ ${esc(a.person.name)} ti sta aspettando${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
       if (t.state === 'done') toast(`✅ ${esc(a.person.name)} ha finito${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
@@ -833,6 +869,19 @@ function renderInspector() {
   const pick = app.selected;
   const box = $('#inspector-body');
   let html = '';
+  if (pick.type === 'place' && app.places.get(pick.id)?.kind === 'bubble') {
+    const pl = app.places.get(pick.id);
+    const c = pl.cfg || {};
+    const here = tasksAt(pl.id).filter((t) => ACTIVE.has(t.state));
+    const day = (iso) => (iso ? new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : '–');
+    html += `<h3>${esc(pl.icon)} ${esc(pl.name)}</h3><div class="sub">${esc(app.cfg.city?.name || 'Quartiere dei progetti')} · lotto ${c.lot + 1}</div>`;
+    html += `<dl><dt>Ora</dt><dd>${here.length ? `${here.length} al lavoro in team` : 'nessuno'}</dd><dt>Ultimo lavoro</dt><dd>${c.lastActive ? ago(c.lastActive) : '–'}</dd><dt>Thread</dt><dd>${c.threads || 0}</dd><dt>Costruita</dt><dd>${day(c.builtAt)}</dd></dl>`;
+    if (here.length && app.authed) html += `<p>${here.map((t) => '• ' + esc(t.title)).join('<br>')}</p>`;
+    html += `<div class="howto">È la bolla del progetto${app.authed ? '' : ' (accedi per vederne il nome)'}. Quando due o più agenti lavorano insieme su questo progetto si trasferiscono qui; se ci lavora uno solo resta nel suo modulo.</div>`;
+    box.innerHTML = html;
+    $('#inspector').hidden = false;
+    return;
+  }
   if (pick.type === 'place') {
     const pl = app.places.get(pick.id);
     if (!pl) return;
@@ -1035,10 +1084,18 @@ function startDemo() {
   [...tasks.values()].find((t) => t.place === 'legale').state = 'waiting';
   let council = false;
   const crewList = app.cfg.crew?.members || [];
+  const old = new Date(Date.now() - 86400000 * 3).toISOString();
+  const city = [
+    { id: 'demo1', lot: 0, name: 'Rover autonomo', builtAt: old, lastActive: old, threads: 14, active: 0 },
+    { id: 'demo2', lot: 1, name: 'Serra idroponica', builtAt: old, lastActive: old, threads: 6, active: 0 },
+    { id: 'demo3', lot: 2, name: 'Antenna Ares', builtAt: old, lastActive: old, threads: 3, active: 0 },
+  ];
+  const newBubbles = ['Mappa del ghiaccio', 'Diario di bordo', 'Tute nuove', 'Laboratorio di rocce'];
   const push = () => sync({
     now: new Date().toISOString(), envs: { server: { online: true }, mac: { online: true, lastSeen: new Date().toISOString() } },
     tasks: [...tasks.values()], todayByPlace: { seo: 4, legale: 2, ingegneria: 6, ricerca: 9 }, todayTotal: 27,
     council: { active: true, inSession: council },
+    city,
   });
   push();
   let tick = 0;
@@ -1055,6 +1112,20 @@ function startDemo() {
       if (r < 0.2) mk('opencode', 'opencode');
       else if (r < 0.32) mk('antigravity', 'antigravity');
       else mk(['legale', 'seo', 'ingegneria', 'informatica', 'ricerca', 'design', 'finanza', 'salute', 'coworking'][Math.floor(Math.random() * 9)], 'claudeAgent');
+    }
+    // un team si forma su un progetto e si trasferisce nella sua bolla; ogni tanto nasce una bolla nuova
+    if (tick % 7 === 2) {
+      const b = city[Math.floor(Math.random() * city.length)];
+      const offs = ['ingegneria', 'design', 'ricerca', 'informatica', 'seo'];
+      for (let k = 0; k < 2 + Math.floor(Math.random() * 2); k++) {
+        const office = offs[Math.floor(Math.random() * offs.length)];
+        mk('bolla:' + b.id, 'claudeAgent', { office, specialty: office, project: b.name, title: `${b.name} · parte ${k + 1}` });
+      }
+      b.lastActive = new Date().toISOString();
+      b.threads += 2;
+    }
+    if (tick % 17 === 9 && newBubbles.length) {
+      city.push({ id: 'demo' + (city.length + 1), lot: city.length, name: newBubbles.shift(), builtAt: new Date().toISOString(), lastActive: new Date().toISOString(), threads: 1, active: 0 });
     }
     // ogni tanto qualcuno chiama per nome un astronauta dell'equipaggio
     if (tick % 9 === 5) {

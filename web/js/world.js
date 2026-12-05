@@ -3,13 +3,29 @@
 import { CSS2DObject } from '../vendor/addons/renderers/CSS2DRenderer.js';
 import {
   THREE, polar, deg, mat, glow, box, cyl, sphere, blob, cone, torus, prism,
-  at, rng, lerp, clamp, smooth, el, esc, reducedMotion,
+  at, rng, lerp, clamp, smooth, el, esc, reducedMotion, hashStr,
 } from './kit.js';
 
-export const MAIN_R = 44;     // raggio della base (terreno piatto e lavorato)
+export const MAIN_R = 60;     // raggio della base (terreno piatto e lavorato)
 export const PLAZA_R = 11;    // piazzola di atterraggio centrale
 export const RING_R = 8;      // anello pedonale attorno al faro
-const FLAT_R = 62;            // fin qui il terreno è piatto; oltre cominciano dune e rilievi
+const FLAT_R = 100;           // fin qui il terreno è piatto; oltre cominciano dune e rilievi
+
+// Quartiere dei progetti: sei viali che partono dalla piazza negli spazi tra le cupole; lungo ogni viale
+// i lotti per le bolle dei progetti, alternati a destra e a sinistra. Il server assegna a ogni progetto un numero di lotto.
+export const AVENUES = [28, 332, 60, 300, 127.5, 232.5];
+const LOT_R0 = 46, LOT_STEP = 12, LOT_SIDE = 9.5;
+export const BUBBLE_R = 4.6;
+export function lotInfo(i) {
+  const av = AVENUES[i % AVENUES.length];
+  const k = Math.floor(i / AVENUES.length);
+  const ring = Math.floor(k / 2), side = k % 2 ? -1 : 1;
+  const r = LOT_R0 + ring * LOT_STEP;
+  const a = (av * Math.PI) / 180;
+  const foot = new THREE.Vector3(Math.sin(a) * r, 0, Math.cos(a) * r);
+  const perp = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)).multiplyScalar(side);
+  return { avenue: av, foot, center: foot.clone().addScaledVector(perp, LOT_SIDE), side, ring, r };
+}
 
 const C = {
   ground: '#d9825a', groundBase: '#e69a72', dune: '#c76a43', dark: '#8f3d22', canyon: '#6e2f1d', peak: '#e8b08e',
@@ -1138,6 +1154,81 @@ function makeWorkshop(root, crew) {
   return seats;
 }
 
+// Bolla di un progetto: cupola piccola con un tavolo rotondo da team e un portatile per posto.
+const BUBBLE_ICONS = ['🧪', '🛰️', '📦', '🧭', '🧬', '📡', '🌱', '📚', '🎛️', '🛸', '🪐', '🔭'];
+const BUBBLE_COLORS = ['#5b8def', '#e0875a', '#2bb3a3', '#a55eea', '#f2a600', '#e35d8f', '#4caf50', '#7a8cff', '#ff8a5b', '#26a6d1'];
+export function bubbleLook(id) {
+  const h = hashStr(id);
+  return { color: BUBBLE_COLORS[h % BUBBLE_COLORS.length], icon: BUBBLE_ICONS[(h >> 4) % BUBBLE_ICONS.length] };
+}
+
+function makeBubble(b, place) {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const { group, walls, doorZ } = makeDomeShell(BUBBLE_R, place.color);
+  body.add(group);
+  const floorY = 0.38;
+  // tavolo del team
+  const top = 0.8 + floorY;
+  group.add(at(cyl(1.35, 1.35, 0.1, mat(C.white), 28), 0, top, -0.2));
+  group.add(at(cyl(1.38, 1.38, 0.04, mat(place.color), 28), 0, top - 0.06, -0.2));
+  group.add(at(cyl(0.18, 0.3, 0.8, mat(C.metalDark), 10), 0, floorY + 0.4, -0.2));
+  const slots = [];
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    const th = Math.PI + ((i - (n - 1) / 2) * (Math.PI * 1.55)) / (n - 1);
+    const sx = Math.sin(th) * 2.05, sz = Math.cos(th) * 2.05 - 0.2;
+    const ch = chair(0, true);
+    ch.position.set(sx, floorY, sz);
+    ch.lookAt(0, floorY, -0.2);
+    group.add(ch);
+    // portatile sul bordo del tavolo, schermo verso chi siede
+    const lap = new THREE.Group();
+    lap.add(at(box(0.42, 0.03, 0.3, mat('#2b3245'), 0.01), 0, 0, 0.08));
+    const lid = new THREE.Group();
+    lid.position.set(0, 0.015, -0.07);
+    lid.rotation.x = deg(-14);
+    lid.add(at(box(0.42, 0.28, 0.02, mat('#2b3245'), 0.01), 0, 0.14, 0));
+    const screenMat = new THREE.MeshBasicMaterial({ color: C.screenOff });
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.22), screenMat);
+    screen.position.set(0, 0.14, 0.012);
+    lid.add(screen);
+    const logo = new THREE.Mesh(new THREE.CircleGeometry(0.04, 10), screenMat);
+    logo.position.set(0, 0.15, -0.012);
+    logo.rotation.y = Math.PI;
+    lid.add(logo);
+    lap.add(lid);
+    lap.position.set(Math.sin(th) * 0.95, top + 0.06, Math.cos(th) * 0.95 - 0.2);
+    lap.rotation.y = th;
+    lap.userData.screen = screen;
+    lap.userData.screenColor = new THREE.Color(place.color);
+    group.add(lap);
+    slots.push({ local: new THREE.Vector3(sx, floorY, sz), facing: Math.atan2(-sx, -0.2 - sz), sit: true, desk: lap });
+  }
+  for (const [x, z] of [[-1.4, 2.6], [1.4, 2.6], [0, 3.1]]) slots.push({ local: new THREE.Vector3(x, floorY, z), facing: Math.PI, sit: false });
+  // lavagna con il nome del progetto
+  group.add(at(box(2.2, 1.1, 0.08, mat('#f4f3ef'), 0.03), 0, 2.0, -3.4));
+  const sign = label(`<span>${esc(place.icon)}</span><span class="nm">${esc(place.name)}</span><span class="n" hidden></span>`, 'sign', place.color);
+  sign.position.set(0, group.userData.top + 3.0, 0);
+  root.add(sign);
+  // impalcature per il cantiere (visibili solo mentre la bolla viene costruita)
+  const scaffold = new THREE.Group();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    scaffold.add(at(cyl(0.06, 0.06, 6, mat('#e8a33d'), 5), Math.sin(a) * (BUBBLE_R + 0.5), 3, Math.cos(a) * (BUBBLE_R + 0.5)));
+  }
+  for (const y of [1.5, 3, 4.5]) scaffold.add(at(torus(BUBBLE_R + 0.5, 0.04, mat('#e8a33d')), 0, y, 0).rotateX(Math.PI / 2));
+  scaffold.visible = false;
+  root.add(scaffold);
+  Object.assign(place, {
+    D: BUBBLE_R * 2, root, body, scaffold, walls, roof: null, prop: null, slots, sign, dome: true,
+    door: new THREE.Vector3(0, 0, doorZ), beacon: group.userData.beacon, vent: group.userData.vent,
+    windows: group.userData.windows || [], leds: [],
+  });
+  return root;
+}
+
 // ───────────────────────── mondo ─────────────────────────
 
 export function buildWorld(scene, cfg, quality) {
@@ -1149,7 +1240,7 @@ export function buildWorld(scene, cfg, quality) {
   const sparkles = new Puffs(scene, '#ffe066', 140);
   const dust = new Puffs(scene, '#e0a47c', 90);
 
-  scene.fog = new THREE.Fog('#efc6a2', 160, 520);
+  scene.fog = new THREE.Fog('#efc6a2', 240, 660);
   const sky = makeSky(scene);
 
   const hemi = new THREE.HemisphereLight('#ffe7cf', '#a0522d', 1.2);
@@ -1158,7 +1249,7 @@ export function buildWorld(scene, cfg, quality) {
   sun.position.set(45, 80, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(quality.shadow, quality.shadow);
-  Object.assign(sun.shadow.camera, { left: -85, right: 85, top: 85, bottom: -85, near: 10, far: 260 });
+  Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 10, far: 320 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun);
@@ -1171,14 +1262,14 @@ export function buildWorld(scene, cfg, quality) {
 
   // rocce sparse su tutto il mondo
   instancedRocks(scene, r, 520, () => {
-    const a = r() * Math.PI * 2, d = 50 + Math.pow(r(), 0.8) * 330;
+    const a = r() * Math.PI * 2, d = 80 + Math.pow(r(), 0.8) * 330;
     const x = Math.cos(a) * d, z = Math.sin(a) * d;
-    if (Math.abs(z) < 14 && Math.abs(x) < 70) return null; // strade verso le stazioni
+    if (Math.abs(z) < 14 && Math.abs(x) < 95) return null; // strade verso le stazioni
     return { pos: new THREE.Vector3(x, heightAt(x, z), z), size: 0.4 + r() * (d > 120 ? 2.8 : 1.4) };
   });
   // collinette a strati nel paesaggio
   for (let i = 0; i < 14; i++) {
-    const a = r() * Math.PI * 2, d = 95 + r() * 160;
+    const a = r() * Math.PI * 2, d = 125 + r() * 160;
     const x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (Math.hypot(x - OLYMPUS.x, z - OLYMPUS.z) < OLYMPUS.R) continue;
     const b = makeButte(r, 5 + r() * 9, 6 + r() * 14);
@@ -1366,12 +1457,12 @@ export function buildWorld(scene, cfg, quality) {
   });
   // radiotelescopio a nord-ovest, fattoria solare a nord-est
   const tele = makeRadioTelescope();
-  tele.position.copy(polar(205, 50));
+  tele.position.copy(polar(205, 66));
   tele.rotation.y = deg(205);
   scene.add(tele);
   for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
     const sa = makeSolarArray(rng(i * 3 + j + 9));
-    sa.position.copy(polar(150, 48)).add(new THREE.Vector3(i * 5 - 10, 0, j * 3 - 3));
+    sa.position.copy(polar(160, 76)).add(new THREE.Vector3(i * 5 - 10, 0, j * 3 - 3));
     scene.add(sa);
   }
 
@@ -1382,7 +1473,10 @@ export function buildWorld(scene, cfg, quality) {
 
   // arredi della base, lontani da cupole e strade
   const bodies = [...places.values()].map((p) => ({ c: p.center, r: p.kind === 'council' ? 11.5 : p.kind === 'coworking' ? 8.5 : p.kind === 'lab' ? LAB_R + 5 : DOME_R + 4.5 }));
-  bodies.push({ c: polar(205, 50), r: 7 }, { c: polar(150, 48), r: 14 }, { c: new THREE.Vector3(0, 0, MAIN_R + 8), r: 6 });
+  bodies.push({ c: polar(205, 66), r: 7 }, { c: polar(160, 76), r: 14 }, { c: new THREE.Vector3(0, 0, MAIN_R + 8), r: 6 });
+  // il Quartiere dei progetti: viali e lotti restano liberi per le bolle future
+  for (const av of AVENUES) pathLines.push([polar(av, PLAZA_R + 1), polar(av, LOT_R0 + LOT_STEP * 4)]);
+  for (let i = 0; i < AVENUES.length * 8; i++) bodies.push({ c: lotInfo(i).center, r: BUBBLE_R + 2 });
   const nearPath = (p, m) => pathLines.some(([a, b]) => {
     const ab = b.clone().sub(a), ap = p.clone().sub(a);
     const k = clamp(ap.dot(ab) / ab.lengthSq(), 0, 1);
@@ -1391,7 +1485,7 @@ export function buildWorld(scene, cfg, quality) {
   const blocked = (p, margin = 0) => p.length() < PLAZA_R + 2.5 || bodies.some((b) => p.distanceTo(b.c) < b.r + margin) || nearPath(p, 2.4 + margin);
   let greenhouses = 0;
   const spots = [];
-  for (let i = 0; i < 900 && spots.length < 46; i++) {
+  for (let i = 0; i < 1400 && spots.length < 70; i++) {
     const a = r() * Math.PI * 2, d = PLAZA_R + 3 + Math.sqrt(r()) * (FLAT_R - PLAZA_R - 6);
     const pos = new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d);
     if (blocked(pos, 0.6) || spots.some((q) => q.distanceTo(pos) < 4.5)) continue;
@@ -1409,7 +1503,7 @@ export function buildWorld(scene, cfg, quality) {
     spots.push(pos);
     if (obj.userData.blink) { const ph = r() * 6; animated.push((t) => { obj.userData.blink.visible = Math.sin(t * 2.5 + ph) > 0; }); }
   }
-  instancedRocks(scene, r, 200, () => {
+  instancedRocks(scene, r, 320, () => {
     const a = r() * Math.PI * 2, d = PLAZA_R + 2 + Math.sqrt(r()) * (FLAT_R - PLAZA_R);
     const p = new THREE.Vector3(Math.cos(a) * d, 0.05, Math.sin(a) * d);
     if (blocked(p, -1.6)) return null;
@@ -1422,7 +1516,7 @@ export function buildWorld(scene, cfg, quality) {
   animated.push((t, dt) => {
     rovers.forEach((rv, i) => {
       const a = t * (i ? -0.018 : 0.04) + i * 2;
-      const R = i ? 120 + Math.sin(t * 0.05) * 20 : 66 + Math.sin(t * 0.09) * 3;
+      const R = i ? 150 + Math.sin(t * 0.05) * 20 : 92 + Math.sin(t * 0.09) * 3;
       const x = Math.sin(a) * R, z = Math.cos(a) * R;
       rv.position.set(x, heightAt(x, z), z);
       rv.rotation.y = a + (i ? 0 : Math.PI);
@@ -1432,7 +1526,7 @@ export function buildWorld(scene, cfg, quality) {
   });
 
   // mulinelli di polvere
-  const devils = [0, 1, 2].map((i) => ({ a: i * 2.1 + 0.5, R: 100 + i * 30, s: 0.02 + i * 0.01 }));
+  const devils = [0, 1, 2].map((i) => ({ a: i * 2.1 + 0.5, R: 130 + i * 30, s: 0.02 + i * 0.01 }));
   animated.push((t, dt) => {
     if (reducedMotion) return;
     for (const d of devils) {
@@ -1596,5 +1690,62 @@ export function buildWorld(scene, cfg, quality) {
     applySky();
   }
 
-  return { places, pickables, tick, setSky, puffs, sparkles, getSky: () => skyMix };
+  // ───── bolle dei progetti, aggiunte mentre la città cresce ─────
+  const avenueLen = new Map();
+  const builds = [];
+  function addBubble(b, { animate = false } = {}) {
+    const id = 'bolla:' + b.id;
+    if (places.has(id)) return places.get(id);
+    const lot = lotInfo(b.lot);
+    const look = bubbleLook(b.id);
+    const p = { id, kind: 'bubble', cfg: b, name: b.name, color: look.color, icon: look.icon };
+    const root = makeBubble(b, p);
+    scene.add(root);
+    root.position.copy(lot.center);
+    root.rotation.y = Math.atan2(lot.foot.x - lot.center.x, lot.foot.z - lot.center.z);
+    root.updateMatrixWorld(true);
+    Object.assign(p, {
+      center: lot.center.clone(), angle: lot.avenue, foot: lot.foot.clone(), lot,
+      toWorld: (v) => v.clone().applyMatrix4(root.matrixWorld),
+    });
+    p.doorW = p.toWorld(p.door).setY(0);
+    for (const s of p.slots) { s.world = p.toWorld(s.local); s.facingW = s.facing + root.rotation.y; }
+    // viale (allungato fino a questo lotto) e vialetto fino alla porta
+    const have = avenueLen.get(lot.avenue) || PLAZA_R - 0.2;
+    if (lot.r + 0.6 > have) {
+      addPath(polar(lot.avenue, have), polar(lot.avenue, lot.r + 1.4), 2.4);
+      avenueLen.set(lot.avenue, lot.r + 1.4);
+    }
+    addPath(lot.foot, p.doorW, 1.8);
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 10), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.y = 3;
+    hit.userData.pick = { type: 'place', id };
+    root.add(hit);
+    pickables.push(hit);
+    places.set(id, p);
+    if (animate && !reducedMotion) {
+      p.body.scale.set(1, 0.02, 1);
+      p.scaffold.visible = true;
+      builds.push({ p, t: 0, dur: 4.5 });
+    }
+    return p;
+  }
+  function renameBubble(p, name) {
+    if (p.name === name) return;
+    p.name = name;
+    const nm = p.sign.element.querySelector('.nm');
+    if (nm) nm.textContent = name;
+  }
+  animated.push((t, dt) => {
+    for (let i = builds.length - 1; i >= 0; i--) {
+      const b = builds[i];
+      b.t += dt;
+      const k = smooth(clamp(b.t / b.dur, 0, 1));
+      b.p.body.scale.set(1, Math.max(0.02, k), 1);
+      if (Math.random() < dt * 10) puffs.emit(b.p.center.clone().add(new THREE.Vector3((Math.random() - 0.5) * 9, 0.4, (Math.random() - 0.5) * 9)), { size: 0.7, ttl: 1.4, grow: 1 });
+      if (b.t >= b.dur) { b.p.scaffold.visible = false; b.p.body.scale.set(1, 1, 1); builds.splice(i, 1); }
+    }
+  });
+
+  return { places, pickables, tick, setSky, puffs, sparkles, getSky: () => skyMix, addBubble, renameBubble };
 }

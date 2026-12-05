@@ -159,7 +159,7 @@ export class Person {
     this.role = opts.role || '';
     this.home = opts.home || null;      // id del luogo di casa
     this.kind = opts.kind || 'resident'; // resident | worker | helper | member
-    this.speed = opts.speed || 2.6;
+    this.speed = opts.speed || 3.0;
     this.scale = opts.scale || 1;
     this.task = null;
     this.state = 'idle';
@@ -354,7 +354,7 @@ export class Person {
       const d = new THREE.Vector3(target.x - g.position.x, 0, target.z - g.position.z);
       const dist = d.length();
       const dy = target.y - g.position.y;
-      const step = this.speed * dt * (this.hurry ? 1.6 : 1);
+      const step = this.speed * dt * (this.hurry ? 1.8 : 1);
       if (dist < Math.max(0.05, step)) {
         g.position.copy(target);
         this.path.shift();

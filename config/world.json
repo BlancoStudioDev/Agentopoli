@@ -10,7 +10,7 @@
       "color": "#8e7cc3",
       "roof": "#5b4a91",
       "angle": 145,
-      "radius": 21,
+      "radius": 28,
       "style": "classico",
       "agent": {
         "name": "Avv. Lea",
@@ -54,7 +54,7 @@
       "color": "#4fb3a9",
       "roof": "#2d7f77",
       "angle": 215,
-      "radius": 21,
+      "radius": 28,
       "style": "moderno",
       "agent": {
         "name": "Sergio SEO",
@@ -96,7 +96,7 @@
       "color": "#f0a04b",
       "roof": "#b86b1f",
       "angle": 110,
-      "radius": 21,
+      "radius": 28,
       "style": "officina",
       "agent": {
         "name": "Ing. Bruno",
@@ -140,7 +140,7 @@
       "color": "#5b8def",
       "roof": "#2f5fc2",
       "angle": 250,
-      "radius": 21,
+      "radius": 28,
       "style": "server",
       "agent": {
         "name": "Nico",
@@ -186,7 +186,7 @@
       "color": "#e07a7a",
       "roof": "#a84848",
       "angle": 75,
-      "radius": 22,
+      "radius": 30,
       "style": "biblioteca",
       "agent": {
         "name": "Dott.ssa Rita",
@@ -228,7 +228,7 @@
       "color": "#f28cb1",
       "roof": "#c4507c",
       "angle": 285,
-      "radius": 22,
+      "radius": 30,
       "style": "atelier",
       "agent": {
         "name": "Greta",
@@ -269,7 +269,7 @@
       "color": "#7cc576",
       "roof": "#3f8a3a",
       "angle": 45,
-      "radius": 23,
+      "radius": 31,
       "style": "banca",
       "agent": {
         "name": "Rag. Franco",
@@ -311,7 +311,7 @@
       "color": "#f5c542",
       "roof": "#c79a10",
       "angle": 315,
-      "radius": 23,
+      "radius": 31,
       "style": "palestra",
       "agent": {
         "name": "Coach Paola",
@@ -351,7 +351,7 @@
     "color": "#f4e3c1",
     "roof": "#d9a441",
     "angle": 0,
-    "radius": 15,
+    "radius": 19,
     "description": "La mensa sotto la cupola: qui lavorano gli astronauti generalisti quando un compito non ha un modulo preciso."
   },
   "council": {
@@ -361,7 +361,7 @@
     "color": "#f6efe2",
     "roof": "#d4a73c",
     "angle": 180,
-    "radius": 25,
+    "radius": 34,
     "active": false,
     "description": "La cupola di vetro del consiglio di revisione. Alla tavola rotonda siede il Gran Consiglio (Opus presidente, Gemini, DeepSeek), l'unico che vota; sui banchi dell'emiciclo i consigli minori, modelli gratuiti più deboli che fanno segnalazioni da verificare. Si convoca dicendo «usa il consiglio».",
     "titlePrefix": "Consiglio",
@@ -822,7 +822,7 @@
       "name": "Stazione OpenCode",
       "provider": "opencode",
       "angle": 270,
-      "distance": 52,
+      "distance": 70,
       "radius": 11,
       "color": "#4d7cf3",
       "roof": "#2a4fb0",
@@ -837,7 +837,7 @@
       "name": "Stazione Antigravity",
       "provider": "antigravity",
       "angle": 90,
-      "distance": 52,
+      "distance": 70,
       "radius": 11,
       "color": "#8a7cf0",
       "roof": "#5643c9",
@@ -908,5 +908,15 @@
     "paloma-mcp": "informatica",
     "launch-bay": "informatica",
     "agentopoli": "design"
+  },
+  "city": {
+    "name": "Quartiere dei progetti",
+    "icon": "🫧",
+    "exclude": [
+      "No project",
+      ""
+    ],
+    "teamMin": 2,
+    "description": "Ogni progetto di T3 Code ha la sua bolla, costruita la prima volta che qualcuno ci lavora. Quando due o più agenti lavorano sullo stesso progetto si trasferiscono tutti lì, come in un coworking del progetto."
   }
 }

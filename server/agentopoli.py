@@ -48,6 +48,8 @@ AUTH_PATH = DATA / "auth.json"
 SESSIONS_PATH = DATA / "sessions.json"
 TOKENS_PATH = DATA / "tokens.json"
 SPOOL_PATH = DATA / "consulti"      # consulti diretti via OmniRoute (server/consulto.py)
+CITY_PATH = DATA / "city.json"      # bolle dei progetti già costruite (la città cresce e se le ricorda)
+ACTIVE_STATES = ("working", "waiting", "queued")
 
 SESSION_DAYS = 30
 POLL_SECONDS = 2.0
@@ -282,6 +284,60 @@ class Classifier:
         return {"place": spec or "coworking", "specialty": spec}
 
 
+# ───────────────────────── città dei progetti ─────────────────────────
+
+class City:
+    """Una bolla per progetto, costruita la prima volta che qualcuno ci lavora e mai demolita."""
+
+    MAX_THREADS = 3000
+
+    def __init__(self):
+        d = load_json(CITY_PATH, None)
+        self.bubbles: dict = (d or {}).get("bubbles", {}) if isinstance(d, dict) else {}
+        self.dirty = False
+
+    @staticmethod
+    def key(project: str) -> str:
+        return norm(project).strip()
+
+    def get(self, project: str) -> dict | None:
+        return self.bubbles.get(self.key(project))
+
+    def ensure(self, project: str, when: str) -> dict:
+        k = self.key(project)
+        b = self.bubbles.get(k)
+        if b is None:
+            lot = max((x.get("lot", -1) for x in self.bubbles.values()), default=-1) + 1
+            b = {"id": "b" + hashlib.sha256(("agentopoli-bolla" + k).encode()).hexdigest()[:10],
+                 "name": project.strip()[:80], "lot": lot, "builtAt": when, "lastActive": when, "threads": []}
+            self.bubbles[k] = b
+            self.dirty = True
+        return b
+
+    def touch(self, b: dict, thread_id: str, active: bool, when: str) -> None:
+        h = hashlib.sha256(thread_id.encode()).hexdigest()[:10]
+        if h not in b["threads"]:
+            b["threads"].append(h)
+            del b["threads"][:-self.MAX_THREADS]
+            self.dirty = True
+        if active and b.get("lastActive", "") < when[:16]:
+            b["lastActive"] = when[:16] + ":00Z" if len(when) >= 16 else when
+            self.dirty = True
+
+    def save(self) -> None:
+        if self.dirty:
+            save_json(CITY_PATH, {"version": 1, "bubbles": self.bubbles})
+            self.dirty = False
+
+    def public_list(self, active_by_bubble: dict, reveal: bool) -> list:
+        out = []
+        for b in sorted(self.bubbles.values(), key=lambda x: x["lot"]):
+            out.append({"id": b["id"], "lot": b["lot"], "name": b["name"] if reveal else f"Progetto {b['lot'] + 1}",
+                        "builtAt": b.get("builtAt"), "lastActive": b.get("lastActive"),
+                        "threads": len(b.get("threads", [])), "active": active_by_bubble.get(b["id"], 0)})
+        return out
+
+
 # ───────────────────────── stato ─────────────────────────
 
 class World:
@@ -291,6 +347,8 @@ class World:
         self.cfg_mtime = CONFIG_PATH.stat().st_mtime
         self.classifier = Classifier(self.cfg)
         self.remote: dict[str, dict] = {}   # env -> {"snap":..., "seen": epoch}
+        self.city = City()
+        self.sticky: dict[str, str] = {}     # task id -> bolla in cui lavora (resta lì finché il task non sparisce)
         self.local: dict = {"tasks": [], "today": []}
         self.local_err: str | None = None
         self.version = 0
@@ -357,6 +415,51 @@ class World:
                 h.pop("text", None)
             t.pop("firstText", None)
 
+        # ── città: costruzione delle bolle e coworking dei progetti ──
+        city_cfg = self.cfg.get("city") or {}
+        exclude = {norm(x).strip() for x in city_cfg.get("exclude", ["No project", ""])}
+        team_min = max(2, int(city_cfg.get("teamMin", 2)))
+        now_iso = collector._iso(now_utc())
+        with self.lock:
+            for t in tasks:
+                proj = t.get("project") or ""
+                if City.key(proj) in exclude:
+                    continue
+                b = self.city.ensure(proj, now_iso)
+                self.city.touch(b, t["id"], t["state"] in ACTIVE_STATES, now_iso)
+            for r in today:
+                proj = r.get("project") or ""
+                if City.key(proj) in exclude or not r.get("thread"):
+                    continue
+                self.city.touch(self.city.ensure(proj, now_iso), r["thread"], False, now_iso)
+            active_by_proj: dict[str, int] = {}
+            for t in tasks:
+                k = City.key(t.get("project") or "")
+                if t["state"] in ACTIVE_STATES and t["place"] != "consiglio" and k not in exclude:
+                    active_by_proj[k] = active_by_proj.get(k, 0) + 1
+            active_by_bubble: dict[str, int] = {}
+            for t in tasks:
+                k = City.key(t.get("project") or "")
+                if t["place"] == "consiglio" or k in exclude:
+                    continue
+                b = self.city.bubbles.get(k)
+                if not b:
+                    continue
+                if active_by_proj.get(k, 0) >= team_min or self.sticky.get(t["id"]) == b["id"]:
+                    t["office"] = t["place"]          # dove lavorerebbe da solo
+                    t["place"] = "bolla:" + b["id"]
+                    self.sticky[t["id"]] = b["id"]
+                    if t["state"] in ACTIVE_STATES:
+                        active_by_bubble[b["id"]] = active_by_bubble.get(b["id"], 0) + 1
+            ids = {t["id"] for t in tasks}
+            self.sticky = {k: v for k, v in self.sticky.items() if k in ids}
+            try:
+                self.city.save()
+            except OSError as e:
+                print("città non salvata:", e, file=sys.stderr, flush=True)
+            city_full = self.city.public_list(active_by_bubble, True)
+            city_public = self.city.public_list(active_by_bubble, False)
+
         stats: dict[str, int] = {}
         seen_threads = set()
         for r in today:
@@ -375,12 +478,14 @@ class World:
             "todayTotal": len(seen_threads),
             "council": {"active": bool(self.cfg["council"].get("active")),
                         "inSession": any(t["place"] == "consiglio" and t["state"] in ("working", "waiting", "queued") for t in tasks)},
+            "city": city_full,
         }
         public = dict(state)
+        public["city"] = city_public
         public["envs"] = {k: {"online": v["online"], "lastSeen": v.get("lastSeen")} for k, v in envs.items()}
         public["tasks"] = [self._redact(t) for t in tasks]
         public["tasks"].sort(key=lambda t: t.get("startedAt") or "")
-        sig = json.dumps([state["tasks"], stats, state["council"], {k: v["online"] for k, v in envs.items()}],
+        sig = json.dumps([state["tasks"], stats, state["council"], city_full, {k: v["online"] for k, v in envs.items()}],
                          sort_keys=True, default=str)
         with self.cond:
             changed = sig != getattr(self, "_sig", None)
@@ -392,7 +497,7 @@ class World:
 
     @staticmethod
     def _redact(t: dict) -> dict:
-        keep = ("id", "env", "device", "via", "provider", "model", "state", "place", "seat", "crew", "specialty",
+        keep = ("id", "env", "device", "via", "provider", "model", "state", "place", "office", "seat", "crew", "specialty",
                 "parentId", "startedAt", "endedAt")
         r = {k: t.get(k) for k in keep}
         # id anonimo ma stabile (non rivela l'id del thread)
