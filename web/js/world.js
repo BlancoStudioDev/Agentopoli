@@ -531,19 +531,37 @@ function desk(color = '#c8ccd2', screenColor = '#8fd3ff') {
   for (const [x, z] of [[-0.7, -0.32], [0.7, -0.32], [-0.7, 0.32], [0.7, 0.32]]) g.add(at(box(0.08, 0.8, 0.08, mat(C.metalDark)), x, 0.4, z));
   g.add(at(box(0.85, 0.55, 0.08, mat('#2b3245'), 0.03), 0, 1.2, 0.15));
   g.add(at(box(0.1, 0.3, 0.1, mat('#2b3245')), 0, 0.95, 0.15));
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.44), new THREE.MeshBasicMaterial({ color: C.screenOff }));
-  screen.position.set(0, 1.2, 0.195);
+  g.add(at(box(0.3, 0.03, 0.2, mat('#2b3245')), 0, 0.86, 0.15));
+  // lo schermo guarda chi è seduto (verso -z); sul retro una lucina dello stesso colore si vede da fuori
+  const screenMat = new THREE.MeshBasicMaterial({ color: C.screenOff });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.44), screenMat);
+  screen.position.set(0, 1.2, 0.105);
+  screen.rotation.y = Math.PI;
   g.add(screen);
+  const logo = new THREE.Mesh(new THREE.CircleGeometry(0.07, 12), screenMat);
+  logo.position.set(0, 1.22, 0.195);
+  g.add(logo);
   g.userData.screen = screen;
   g.userData.screenColor = new THREE.Color(screenColor);
   g.add(at(box(0.6, 0.04, 0.22, mat('#e9eef7'), 0.01), 0, 0.87, -0.2));
+  g.add(chair());
+  return g;
+}
+
+// sedia con seduta a 0.55, gamba e piede a stella; dietro la scrivania (z -0.85)
+function chair(z = -0.85, back = true) {
   const ch = new THREE.Group();
   ch.add(at(box(0.62, 0.1, 0.62, mat('#46516b'), 0.05), 0, 0.5, 0));
-  ch.add(at(box(0.62, 0.8, 0.1, mat('#46516b'), 0.05), 0, 0.9, -0.3));
+  if (back) ch.add(at(box(0.62, 0.7, 0.1, mat('#46516b'), 0.05), 0, 0.88, -0.3));
   ch.add(at(cyl(0.05, 0.05, 0.45, mat('#2b3245'), 6), 0, 0.25, 0));
-  ch.position.set(0, 0, -0.85);
-  g.add(ch);
-  return g;
+  for (let i = 0; i < 4; i++) {
+    const leg = box(0.42, 0.05, 0.06, mat('#2b3245'));
+    leg.position.y = 0.03;
+    leg.rotation.y = i * Math.PI / 4 * 2 + Math.PI / 4;
+    ch.add(leg);
+  }
+  ch.position.set(0, 0, z);
+  return ch;
 }
 
 // Simbolo in cima a ogni cupola.
@@ -808,14 +826,21 @@ function makeCoworking(o, place) {
     t.add(at(cyl(0.7, 0.7, 0.08, mat(C.white), 20), 0, 0.8, 0));
     t.add(at(cyl(0.72, 0.72, 0.05, mat(tableCols[i]), 20), 0, 0.85, 0));
     t.add(at(cyl(0.06, 0.06, 0.8, mat(C.metalDark), 6), 0, 0.4, 0));
-    t.add(at(box(0.5, 0.03, 0.35, mat('#9aa3b5')), 0, 0.89, 0.1));
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.3), new THREE.MeshBasicMaterial({ color: C.screenOff, side: THREE.DoubleSide }));
-    scr.position.set(0, 1.05, -0.06);
-    scr.rotation.x = deg(-10);
-    t.add(scr);
+    t.add(at(box(0.5, 0.03, 0.34, mat('#9aa3b5'), 0.01), 0, 0.89, -0.15));
+    const lid = new THREE.Group();
+    lid.position.set(0, 0.9, 0.02);
+    lid.rotation.x = deg(14);
+    lid.add(at(box(0.5, 0.34, 0.025, mat('#9aa3b5'), 0.01), 0, 0.17, 0));
+    const scrMat = new THREE.MeshBasicMaterial({ color: C.screenOff });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.28), scrMat);
+    scr.position.set(0, 0.17, -0.014);
+    scr.rotation.y = Math.PI;
+    lid.add(scr);
+    lid.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), scrMat), 0, 0.17, 0.014));
+    t.add(lid);
     t.userData.screen = scr;
     t.userData.screenColor = new THREE.Color(C.claude);
-    t.add(at(cyl(0.3, 0.3, 0.1, mat(C.metal), 12), 0, 0.5, -0.75));
+    t.add(chair(-0.75, false));
     t.position.set(x, 0.28, z);
     root.add(t);
     slots.push({ local: new THREE.Vector3(x, 0.28, z - 0.75), facing: 0, desk: t, sit: true });

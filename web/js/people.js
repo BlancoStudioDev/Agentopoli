@@ -88,11 +88,12 @@ function headwear(kind, color, hair) {
       break;
     }
     case 'glasses': {
-      for (const x of [-0.11, 0.11]) {
-        const r = torus(0.075, 0.018, mat('#2b3245'));
-        r.position.set(x, -0.02, 0.29);
+      for (const x of [-0.095, 0.095]) {
+        const r = torus(0.062, 0.015, mat('#2b3245'));
+        r.position.set(x, 0.0, 0.255);
         g.add(r);
       }
+      g.add(at(box(0.07, 0.015, 0.015, mat('#2b3245')), 0, 0.0, 0.265));
       break;
     }
     case 'crown': {
@@ -150,7 +151,7 @@ export class Person {
   static helmetGeo = new THREE.SphereGeometry(0.4, 20, 16);
   static helmetMat = new THREE.MeshToonMaterial({ color: '#d9efff', transparent: true, opacity: 0.3, depthWrite: false });
   static shineGeo = new THREE.SphereGeometry(0.06, 8, 6);
-  static shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75, depthWrite: false });
+  static shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.4, depthWrite: false });
 
   constructor(opts) {
     this.id = opts.id || `p${++PID}`;
@@ -182,21 +183,28 @@ export class Person {
     const dark = mat('#3a3f4b');
 
     // gambe con stivali
+    // gambe con il ginocchio: da seduti la coscia va avanti e lo stinco scende
     this.legs = [];
+    this.knees = [];
     for (const x of [-0.12, 0.12]) {
       const pivot = new THREE.Group();
       pivot.position.set(x, 0.48, 0);
-      const leg = capsule(0.105, 0.26, suit);
-      leg.position.y = -0.22;
-      pivot.add(leg);
-      const knee = cyl(0.115, 0.115, 0.07, trim, 10);
-      knee.position.y = -0.2;
+      const thigh = capsule(0.105, 0.1, suit);
+      thigh.position.y = -0.11;
+      pivot.add(thigh);
+      const knee = new THREE.Group();
+      knee.position.y = -0.24;
       pivot.add(knee);
+      knee.add(sphere(0.112, trim, 10, 8));
+      const shin = capsule(0.1, 0.1, suit);
+      shin.position.y = -0.1;
+      knee.add(shin);
       const boot = box(0.2, 0.14, 0.28, dark, 0.05);
-      boot.position.set(0, -0.44, 0.04);
-      pivot.add(boot);
+      boot.position.set(0, -0.2, 0.04);
+      knee.add(boot);
       g.add(pivot);
       this.legs.push(pivot);
+      this.knees.push(knee);
     }
     // busto
     this.torso = new THREE.Group();
@@ -258,13 +266,13 @@ export class Person {
     helmet.renderOrder = 2;
     this.head.add(helmet);
     const shine = new THREE.Mesh(this.constructor.shineGeo, this.constructor.shineMat);
-    shine.position.set(-0.17, 0.2, 0.3);
-    shine.scale.set(1, 1.6, 0.5);
+    shine.position.set(-0.19, 0.22, 0.29);
+    shine.scale.set(0.7, 1.3, 0.3);
     shine.rotation.z = 0.5;
     shine.renderOrder = 3;
     this.head.add(shine);
     // segni del mestiere sopra il casco
-    const hw = headwear(opts.accessory === 'glasses' ? 'antenna' : opts.accessory, opts.accent || shirt, hair);
+    const hw = headwear(opts.accessory === 'glasses' ? 'none' : opts.accessory, opts.accent || shirt, hair);
     hw.position.y = 0.12;
     hw.scale.setScalar(1.12);
     this.head.add(hw);
@@ -375,21 +383,27 @@ export class Person {
     const tt = t + this.t0;
     const [la, ra] = this.arms;
     const [ll, rl] = this.legs;
+    const [lk, rk] = this.knees;
     let bob = 0;
     const swing = reducedMotion ? 0 : 1;
     ll.position.y = 0.48; rl.position.y = 0.48;
+    lk.rotation.x = 0; rk.rotation.x = 0;
     if (this.mode === 'walk') {
       // bassa gravità: passi lenti e saltellanti
       const s = Math.sin(tt * 6.5) * 0.5 * swing;
       ll.rotation.x = s; rl.rotation.x = -s;
+      lk.rotation.x = Math.max(0, s) * 0.9 + 0.1; rk.rotation.x = Math.max(0, -s) * 0.9 + 0.1;
       la.rotation.set(-s * 0.7, 0, -0.25); ra.rotation.set(s * 0.7, 0, 0.25);
       bob = Math.abs(Math.sin(tt * 6.5)) * 0.2 * swing;
       this.torso.position.y = 0.48 + bob;
       ll.position.y = 0.48 + bob; rl.position.y = 0.48 + bob;
       this.head.rotation.set(0, 0, 0);
     } else if (this.mode === 'sit') {
-      ll.rotation.x = -1.45; rl.rotation.x = -1.45;
-      this.torso.position.y = 0.42;
+      // bacino appoggiato sulla seduta (alta 0.55 nel posto), cosce avanti, stinchi giù
+      ll.rotation.x = -1.5; rl.rotation.x = -1.5;
+      lk.rotation.x = 1.45 + Math.sin(tt * 1.3) * 0.08 * swing; rk.rotation.x = 1.45 - Math.sin(tt * 1.3) * 0.08 * swing;
+      this.torso.position.y = 0.6;
+      ll.position.y = 0.6; rl.position.y = 0.6;
       this.poseWork(tt, swing);
     } else {
       ll.rotation.x = 0; rl.rotation.x = 0;
@@ -438,6 +452,7 @@ export class Person {
       const j = Math.abs(Math.sin(tt * 7)) * 0.45 * swing;
       this.torso.position.y = 0.48 + j;
       this.legs.forEach((l) => { l.position.y = 0.48 + j; });
+      this.knees.forEach((k) => { k.rotation.x = j * 0.9; });
       la.rotation.set(0, 0, -2.6 - Math.sin(tt * 14) * 0.2 * swing);
       ra.rotation.set(0, 0, 2.6 + Math.sin(tt * 14) * 0.2 * swing);
       return;
