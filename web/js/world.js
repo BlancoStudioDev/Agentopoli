@@ -8,6 +8,7 @@ import {
 
 export const MAIN_R = 60;     // raggio della base (terreno piatto e lavorato)
 export const PLAZA_R = 11;    // piazzola di atterraggio centrale
+const APRON_R = PLAZA_R + 3.4; // piazzale di raccordo attorno, dove sfociano le strade
 export const RING_R = 8;      // anello pedonale attorno al faro
 const FLAT_R = 100;           // fin qui il terreno è piatto; oltre cominciano dune e rilievi
 
@@ -1342,15 +1343,22 @@ export function buildWorld(scene, cfg, quality) {
   }
 
   // piazzola di atterraggio con il faro
-  const plaza = cyl(PLAZA_R, PLAZA_R, 0.16, mat(C.pad), 8);
+  // tonda (prima era un ottagono: le strisce di pericolo sporgevano dai lati piatti sopra le strade)
+  const plaza = cyl(PLAZA_R, PLAZA_R, 0.16, mat(C.pad), 48);
   plaza.position.y = 0.08;
-  plaza.rotation.y = Math.PI / 8;
   scene.add(plaza);
+  // anello di raccordo: le strade arrivano da angoli vicini e si sovrapponevano, qui sfociano in un piazzale pulito
+  const apron = new THREE.Mesh(new THREE.RingGeometry(PLAZA_R - 0.3, APRON_R, 64), mat(C.path));
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.y = 0.115;
+  apron.receiveShadow = true;
+  scene.add(apron);
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * Math.PI * 2;
-    const s = box(1.6, 0.05, 0.5, mat(i % 2 ? C.hazard : C.hazardDark));
+    // fascia continua a strisce lungo il bordo (prima erano trattini radiali che sembravano assi sparse)
+    const s = box(2 * Math.PI * (PLAZA_R - 0.55) / 32 + 0.02, 0.05, 0.5, mat(i % 2 ? C.hazard : C.hazardDark));
     s.position.set(Math.sin(a) * (PLAZA_R - 0.55), 0.17, Math.cos(a) * (PLAZA_R - 0.55));
-    s.rotation.y = a + Math.PI / 2;
+    s.rotation.y = a;
     s.castShadow = false;
     scene.add(s);
   }
@@ -1369,18 +1377,12 @@ export function buildWorld(scene, cfg, quality) {
   });
 
   const lamps = [];
-  for (let i = 0; i < 10; i++) {
-    const l = makeLightPost();
-    l.position.copy(polar(i * 36 + 18, PLAZA_R + 0.6));
-    scene.add(l);
-    lamps.push(l.userData.bulb);
-  }
   for (const a of [30, 150, 210, 330]) {
     const b = new THREE.Group();
     b.add(at(box(2, 0.12, 0.6, mat(C.metal), 0.04), 0, 0.5, 0));
     b.add(at(box(2, 0.5, 0.1, mat(C.claude), 0.04), 0, 0.85, -0.28));
     for (const x of [-0.8, 0.8]) b.add(at(box(0.1, 0.5, 0.5, mat(C.metalDark)), x, 0.25, 0));
-    b.position.copy(polar(a, PLAZA_R - 1.2));
+    b.position.copy(polar(a, PLAZA_R - 1.7));
     b.rotation.y = deg(a);
     scene.add(b);
   }
@@ -1388,18 +1390,22 @@ export function buildWorld(scene, cfg, quality) {
   // ── strade ──
   const ledPos = [];
   const pathLines = [];
+  const plazaRoads = [];   // angoli delle strade che partono dalla piazzola (per non metterci sopra i lampioni)
+  let pathN = 0;
   const addPath = (from, to, w = 2.2) => {
+    if (from.length() < PLAZA_R + 1) plazaRoads.push({ a: Math.atan2(to.x - from.x, to.z - from.z), w });
     const len = from.distanceTo(to);
     const m = box(w, 0.1, len, mat(C.path));
     m.position.copy(from).add(to).multiplyScalar(0.5);
-    m.position.y = 0.05;
-    m.lookAt(to.x, 0.05, to.z);
+    m.position.y = 0.05 + (pathN++ % 6) * 0.002;   // quote appena diverse: niente sfarfallio dove due strade si incrociano
+    m.lookAt(to.x, m.position.y, to.z);
     m.castShadow = false;
     scene.add(m);
     const dir = to.clone().sub(from).normalize();
     const n = Math.floor(len / 2.4);
     for (let i = 1; i < n; i++) for (const s of [-1, 1]) {
       const p = from.clone().lerp(to, i / n);
+      if (p.length() < APRON_R + 0.3) continue;   // sotto il piazzale le luci non servono
       ledPos.push(new THREE.Vector3(p.x - dir.z * s * (w / 2 + 0.05), 0.1, p.z + dir.x * s * (w / 2 + 0.05)));
     }
     pathLines.push([from.clone(), to.clone()]);
@@ -1528,6 +1534,21 @@ export function buildWorld(scene, cfg, quality) {
     const sa = makeSolarArray(rng(i * 3 + j + 9));
     sa.position.copy(polar(160, 76)).add(new THREE.Vector3(i * 5 - 10, 0, j * 3 - 3));
     scene.add(sa);
+  }
+
+  // lampioni sul bordo del piazzale, solo dove non passa una strada
+  for (let i = 0; i < 20; i++) {
+    const pos = polar(i * 18 + 9, APRON_R + 0.5);
+    const onRoad = plazaRoads.some((r) => {
+      const along = pos.x * Math.sin(r.a) + pos.z * Math.cos(r.a);
+      const side = Math.abs(pos.x * Math.cos(r.a) - pos.z * Math.sin(r.a));
+      return along > 0 && side < r.w / 2 + 1.0;
+    });
+    if (onRoad || i % 2 && plazaRoads.length > 6) continue;
+    const l = makeLightPost();
+    l.position.copy(pos);
+    scene.add(l);
+    lamps.push(l.userData.bulb);
   }
 
   const leds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.06, 0.16), new THREE.MeshToonMaterial({ color: '#ffc27a', emissive: '#ffc27a', emissiveIntensity: 0.4 }), ledPos.length);
