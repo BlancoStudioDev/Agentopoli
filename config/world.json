@@ -463,12 +463,12 @@
     "name": "Equipaggio su chiamata",
     "icon": "📟",
     "station": "opencode",
-    "description": "Modelli gratuiti collegati tramite OmniRoute. Non lavorano mai di loro iniziativa: aspettano sulle panchine davanti alla Stazione OpenCode finché Tommaso non li chiama per nome («usa un subagente di Qwen 3.8 Max per…»). Si attivano da soli solo nel Consiglio, dove siedono nei consigli minori.",
+    "description": "Modelli gratuiti collegati tramite OmniRoute. Quasi tutti aspettano sulle panchine davanti alla Stazione OpenCode e lavorano solo se Tommaso li chiama per nome («usa un subagente di Qwen 3.7 Max per…») o quando si riunisce il Consiglio. Qwen 3.8 Max fa eccezione: come DeepSeek, gli agenti possono usarlo di loro iniziativa come subagente per programmare.",
     "members": [
       {
         "id": "qwen-max",
         "name": "Qwen 3.8 Max",
-        "role": "Analista di missione",
+        "role": "Programmatore di missione",
         "via": "opencode",
         "provider": "opencode",
         "model": "omniroute/xkiro/qwen/qwen3.8-max:free",
@@ -483,8 +483,10 @@
           "qwen3.8-max",
           "qwen max"
         ],
-        "good": "ragionamento lungo, piani, confronti tra opzioni",
-        "maxInputTokens": 60000
+        "good": "programmare: gli agenti possono dargli compiti di codice anche senza che tu lo chieda",
+        "maxInputTokens": 60000,
+        "autonomous": true,
+        "autonomousFor": "programmazione"
       },
       {
         "id": "qwen37-max",

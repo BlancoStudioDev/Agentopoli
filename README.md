@@ -27,7 +27,7 @@ i titoli dei compiti sono nascosti. `?demo` mostra una simulazione con dati inve
   lungo le strade est e ovest: lì lavorano i compiti delegati a DeepSeek, ai modelli di OmniRoute e a Gemini.
 - 📟 **Equipaggio su chiamata**: sulle panchine davanti alla Stazione OpenCode aspettano i modelli gratuiti
   di OmniRoute (Qwen, SenseNova, DeepSeek di Token Harbor, Groq). Si alzano solo quando qualcuno li chiama
-  per nome o quando si riunisce il Consiglio.
+  per nome o quando si riunisce il Consiglio. Qwen 3.8 Max fa eccezione e gira libero per la stazione.
 
 Uffici, colori, parole chiave, membri del consiglio e mappatura progetto → ufficio stanno in
 `config/world.json` (il server la rilegge da solo quando cambia).
@@ -68,8 +68,9 @@ siede alla tavola rotonda, le commissioni ai banchi con i leggii e il cristallo 
 ## Equipaggio su chiamata
 
 `crew` in `world.json`, skill `equipaggio`. Regola: questi modelli non si usano mai di propria
-iniziativa, solo quando Tommaso li nomina («usa un subagente di Qwen 3.8 Max per…»), e fanno il ruolo
-che dice lui. Quelli con `via: opencode` lavorano come subagenti OpenCode (`omniroute/...` in
+iniziativa, solo quando Tommaso li nomina («usa un subagente di Qwen 3.7 Max per…»), e fanno il ruolo
+che dice lui. Eccezione: Qwen 3.8 Max (`autonomous: true`) gli agenti possono usarlo da soli per
+programmare, come DeepSeek V4.1 Flash; nel mondo non sta in panchina ma gira per la stazione. Quelli con `via: opencode` lavorano come subagenti OpenCode (`omniroute/...` in
 `~/.config/opencode/opencode.jsonc`). Quelli Groq (`via: consulto`) non reggono il prompt di OpenCode
 (limite di ~8000 token al minuto) e si usano con un consulto senza strumenti:
 

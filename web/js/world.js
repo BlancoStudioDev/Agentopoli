@@ -1064,7 +1064,8 @@ function makeLab(isl, place, crew = null) {
 // Panchine dell'equipaggio su chiamata, ai lati dell'ingresso e rivolte verso la base:
 // i modelli di OmniRoute aspettano qui finché qualcuno non li chiama per nome.
 function makeOnCallBenches(root, crew, color) {
-  const ids = (crew.members || []).map((m) => m.id);
+  // chi può lavorare di sua iniziativa (Qwen 3.8 Max) non aspetta in panchina
+  const ids = (crew.members || []).filter((m) => !m.autonomous).map((m) => m.id);
   const per = Math.max(4, Math.ceil(ids.length / 2));
   const seats = [];
   const zb = 10.3;

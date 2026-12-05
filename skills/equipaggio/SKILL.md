@@ -1,6 +1,6 @@
 ---
 name: equipaggio
-description: Chiama per nome un modello gratuito dell'equipaggio di Agentopoli (OmniRoute) come subagente o per un consulto, ad esempio Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B, Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova, DeepSeek di Token Harbor, Qwen 3.8 27B, GPT-OSS 120B e GPT-OSS 20B. Usala SOLO quando Tommaso nomina esplicitamente uno di questi modelli («usa un subagente di Qwen 3.8 Max», «fallo fare a Qwen Coder», «chiedi a GPT-OSS»). Non usarla mai di tua iniziativa.
+description: Usa un modello gratuito dell'equipaggio di Agentopoli (OmniRoute) come subagente o per un consulto, per esempio Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B, Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova, DeepSeek di Token Harbor, Qwen 3.8 27B, GPT-OSS 120B e GPT-OSS 20B. Usala quando Tommaso nomina esplicitamente uno di questi modelli («usa un subagente di Qwen 3.7 Max», «fallo fare a Qwen Coder», «chiedi a GPT-OSS»), oppure quando decidi tu di dare un compito di programmazione a Qwen 3.8 Max, l'unico dell'equipaggio che puoi usare di tua iniziativa.
 ---
 
 # L'equipaggio su chiamata
@@ -9,6 +9,7 @@ Sono modelli gratuiti collegati tramite OmniRoute sul server. Sono più deboli d
 
 - **Non si usano mai di tua iniziativa**: né per dividere il lavoro, né come ripiego, né per risparmiare. Neanche se ti sembrano adatti.
 - Si usano **solo quando Tommaso li nomina** in modo esplicito. Se dice «un subagente» senza nome, non scegliere tu uno di questi.
+- **Eccezione: Qwen 3.8 Max** (`qwen-max`). Come DeepSeek V4.1 Flash di OpenCode, puoi usarlo di tua iniziativa come subagente, soprattutto per **programmare**: una parte di codice da scrivere, un refactoring, dei test. Dagli un compito chiaro e controlla quello che consegna. Se DeepSeek di OpenCode non risponde, puoi passare da solo alla sua riserva di Token Harbor.
 - Fanno **il ruolo che dice lui**. Se non lo dice, gli dai solo il compito, senza personaggio. Se il ruolo è uno degli uffici di Agentopoli (`legale`, `seo`, `ingegneria`, `informatica`, `ricerca`, `design`, `finanza`, `salute`), metti in cima al compito il testo dell'agente preso da `~/code/agentopoli/agents/prompts/<id>.md`, senza le righe tra `---`.
 - L'unica eccezione è il **Consiglio**: lì siedono nei consigli minori e vengono convocati da soli (vedi la skill `consiglio`).
 
@@ -18,7 +19,7 @@ L'elenco vero è in `crew.members` di `~/code/agentopoli/config/world.json` (sul
 
 | id | nome | come lavora | bravo in |
 |---|---|---|---|
-| qwen-max | Qwen 3.8 Max | subagente OpenCode | ragionamento lungo, piani, confronti (lento) |
+| qwen-max | Qwen 3.8 Max | subagente OpenCode, **anche di tua iniziativa** | programmare, ragionamento lungo (lento) |
 | qwen37-max | Qwen 3.7 Max | subagente OpenCode | ragionamento, più rapido del 3.8 |
 | qwen-coder | Qwen3 Coder Plus | subagente OpenCode | codice, test, refactoring |
 | qwen-397b | Qwen 3.5 397B | subagente OpenCode | seconda opinione, modello aperto grande |
