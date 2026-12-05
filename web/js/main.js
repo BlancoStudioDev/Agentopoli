@@ -180,7 +180,7 @@ function focusPlace(pl) {
   const dist = pl.kind === 'council' ? 30 : pl.kind === 'lab' ? 28 : pl.kind === 'coworking' ? 20 : 19;
   const front = pl.kind === 'coworking' ? new THREE.Vector3(0, 0, 1) : pl.center.clone().setY(0).negate().normalize();
   const target = pl.center.clone().add(new THREE.Vector3(0, pl.kind === 'lab' ? 3 : 1.5, 0));
-  const up = pl.kind === 'lab' ? 0.42 : 0.62;
+  const up = pl.kind === 'lab' ? 0.34 : 0.62;
   const pos = target.clone().addScaledVector(front, dist * 0.85).add(new THREE.Vector3(0, dist * up, 0));
   flyTo(target, pos);
 }

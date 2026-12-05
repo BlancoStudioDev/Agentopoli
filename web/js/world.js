@@ -714,6 +714,8 @@ function makeLab(isl, place) {
       root.add(bal);
     }
   }
+  // prima le scrivanie del piano più alto: da sopra sono quelle che si vedono
+  slots.sort((a, b) => (b.sit - a.sit) || (b.floor - a.floor));
   const topY = floors * FH;
   const r = roof('moderno', W, D, isl.color, isl.roof);
   r.position.y = topY + 0.35;
