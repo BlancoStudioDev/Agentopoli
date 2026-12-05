@@ -1,119 +1,490 @@
 {
   "name": "Agentopoli",
-  "tagline": "Il villaggio degli agenti di Tommaso",
+  "tagline": "La base su Marte degli agenti",
   "_note": "angle in gradi: 0 = sud (verso la camera), 90 = est, 180 = nord. radius in unità del mondo.",
-
   "offices": [
     {
-      "id": "legale", "name": "Studio Legale", "icon": "⚖️", "color": "#8e7cc3", "roof": "#5b4a91",
-      "angle": 145, "radius": 21, "style": "classico",
-      "agent": { "name": "Avv. Lea", "role": "Avvocata", "accessory": "briefcase", "skin": "#f2c9a0", "hair": "#3b2a20" },
-      "description": "Contratti, convenzioni, GDPR e privacy, termini d'uso, licenze, diritto d'autore, rapporti con enti e università.",
-      "keywords": ["legal", "legale", "contratt", "convenzion", "gdpr", "privacy", "cookie", "termini", "licenz", "copyright", "diritt", "avvocat", "clausol", "statuto", "norma", "legge", "decreto", "regolament", "accordo", "nda", "liberatoria", "responsabilit", "trademark", "marchio"]
+      "id": "legale",
+      "name": "Modulo Legale & Trattati",
+      "icon": "⚖️",
+      "color": "#8e7cc3",
+      "roof": "#5b4a91",
+      "angle": 145,
+      "radius": 21,
+      "style": "classico",
+      "agent": {
+        "name": "Avv. Lea",
+        "role": "Avvocata di bordo",
+        "accessory": "briefcase",
+        "skin": "#f2c9a0",
+        "hair": "#3b2a20"
+      },
+      "description": "Contratti, convenzioni, GDPR e privacy, termini d'uso, licenze, diritto d'autore, rapporti con università ed enti. Su Marte: i trattati della colonia.",
+      "keywords": [
+        "legal",
+        "legale",
+        "contratt",
+        "convenzion",
+        "gdpr",
+        "privacy",
+        "cookie",
+        "termini",
+        "licenz",
+        "copyright",
+        "diritt",
+        "avvocat",
+        "clausol",
+        "statuto",
+        "norma",
+        "legge",
+        "decreto",
+        "regolament",
+        "accordo",
+        "nda",
+        "liberatoria",
+        "responsabilit",
+        "trademark",
+        "marchio"
+      ]
     },
     {
-      "id": "seo", "name": "Agenzia SEO & Web", "icon": "🔎", "color": "#4fb3a9", "roof": "#2d7f77",
-      "angle": 215, "radius": 21, "style": "moderno",
-      "agent": { "name": "Sergio SEO", "role": "SEO specialist", "accessory": "magnifier", "skin": "#e8b38a", "hair": "#c47a2c" },
-      "description": "SEO tecnico e contenuti, Search Console e Bing, PageSpeed, sitemap, JSON-LD, llms.txt, landing page.",
-      "keywords": ["seo", "sitemap", "pagespeed", "search console", "indicizz", "keyword", "serp", "google", "bing", "backlink", "json-ld", "schema.org", "llms.txt", "meta", "landing", "posizionament", "traffico", "seoscope", "searchata", "core web vitals", "lighthouse", "robots"]
+      "id": "seo",
+      "name": "Torre Radio SEO",
+      "icon": "📡",
+      "color": "#4fb3a9",
+      "roof": "#2d7f77",
+      "angle": 215,
+      "radius": 21,
+      "style": "moderno",
+      "agent": {
+        "name": "Sergio SEO",
+        "role": "Specialista segnali",
+        "accessory": "magnifier",
+        "skin": "#e8b38a",
+        "hair": "#c47a2c"
+      },
+      "description": "SEO tecnico e contenuti, Search Console e Bing, PageSpeed, sitemap, JSON-LD, llms.txt. Fa arrivare forte e chiaro il segnale dei siti fino alla Terra.",
+      "keywords": [
+        "seo",
+        "sitemap",
+        "pagespeed",
+        "search console",
+        "indicizz",
+        "keyword",
+        "serp",
+        "google",
+        "bing",
+        "backlink",
+        "json-ld",
+        "schema.org",
+        "llms.txt",
+        "meta",
+        "landing",
+        "posizionament",
+        "traffico",
+        "seoscope",
+        "searchata",
+        "core web vitals",
+        "lighthouse",
+        "robots"
+      ]
     },
     {
-      "id": "ingegneria", "name": "Ingegneria Software", "icon": "⚙️", "color": "#f0a04b", "roof": "#b86b1f",
-      "angle": 110, "radius": 21, "style": "officina",
-      "agent": { "name": "Ing. Bruno", "role": "Ingegnere", "accessory": "hardhat", "skin": "#d9a27a", "hair": "#2b2b2b" },
-      "description": "Architettura, backend, API, database, algoritmi, refactoring, test, app iOS e web.",
-      "keywords": ["architettur", "backend", "api", "database", "sql", "refactor", "algoritm", "test", "bug", "fix", "typescript", "python", "swift", "ios", "app", "endpoint", "schema", "migrazion", "performance", "retrieval", "vector", "milvus", "embedding", "rag"]
+      "id": "ingegneria",
+      "name": "Officina Rover",
+      "icon": "🛠️",
+      "color": "#f0a04b",
+      "roof": "#b86b1f",
+      "angle": 110,
+      "radius": 21,
+      "style": "officina",
+      "agent": {
+        "name": "Ing. Bruno",
+        "role": "Ingegnere",
+        "accessory": "hardhat",
+        "skin": "#d9a27a",
+        "hair": "#2b2b2b"
+      },
+      "description": "Architettura, backend, API, database, algoritmi, refactoring, test, app iOS e web. Ripara e costruisce i rover del software.",
+      "keywords": [
+        "architettur",
+        "backend",
+        "api",
+        "database",
+        "sql",
+        "refactor",
+        "algoritm",
+        "test",
+        "bug",
+        "fix",
+        "typescript",
+        "python",
+        "swift",
+        "ios",
+        "app",
+        "endpoint",
+        "schema",
+        "migrazion",
+        "performance",
+        "retrieval",
+        "vector",
+        "milvus",
+        "embedding",
+        "rag"
+      ]
     },
     {
-      "id": "informatica", "name": "Ufficio Informatico", "icon": "🖥️", "color": "#5b8def", "roof": "#2f5fc2",
-      "angle": 250, "radius": 21, "style": "server",
-      "agent": { "name": "Nico", "role": "Sistemista", "accessory": "headset", "skin": "#f0c6a0", "hair": "#6b4226" },
-      "description": "Server blancostudio.dev, Apache, sottodomini, systemd, DNS, certificati, backup, MCP e connettori, installazioni.",
-      "keywords": ["server", "apache", "nginx", "deploy", "systemd", "servizio", "dns", "sottodomin", "certificat", "https", "ssl", "backup", "docker", "installa", "mcp", "connett", "connector", "tailscale", "ssh", "porta", "cron", "t3 code", "opencode", "configur", "bashrc", "log"]
+      "id": "informatica",
+      "name": "Centro Comunicazioni",
+      "icon": "🛰️",
+      "color": "#5b8def",
+      "roof": "#2f5fc2",
+      "angle": 250,
+      "radius": 21,
+      "style": "server",
+      "agent": {
+        "name": "Nico",
+        "role": "Sistemista",
+        "accessory": "headset",
+        "skin": "#f0c6a0",
+        "hair": "#6b4226"
+      },
+      "description": "Server blancostudio.dev, Apache, sottodomini, systemd, DNS, certificati, backup, MCP e connettori. Tiene accese antenne e server della base.",
+      "keywords": [
+        "server",
+        "apache",
+        "nginx",
+        "deploy",
+        "systemd",
+        "servizio",
+        "dns",
+        "sottodomin",
+        "certificat",
+        "https",
+        "ssl",
+        "backup",
+        "docker",
+        "installa",
+        "mcp",
+        "connett",
+        "connector",
+        "tailscale",
+        "ssh",
+        "porta",
+        "cron",
+        "t3 code",
+        "opencode",
+        "configur",
+        "bashrc",
+        "log"
+      ]
     },
     {
-      "id": "ricerca", "name": "Biblioteca & Ricerca", "icon": "📚", "color": "#e07a7a", "roof": "#a84848",
-      "angle": 75, "radius": 22, "style": "biblioteca",
-      "agent": { "name": "Dott.ssa Rita", "role": "Ricercatrice", "accessory": "book", "skin": "#f5d0b0", "hair": "#8a3b2a" },
-      "description": "Ricerche sul web, confronti, riassunti, università e studio, report, analisi di mercato e prezzi.",
-      "keywords": ["ricerca", "cerca", "confront", "riassun", "summary", "report", "analisi", "studio", "universit", "unimi", "esame", "lezion", "paper", "prezzi", "prezzo", "mercato", "notizie", "news", "informazion", "quanto cost", "fonti", "spiega"]
+      "id": "ricerca",
+      "name": "Laboratorio Geologico",
+      "icon": "🔬",
+      "color": "#e07a7a",
+      "roof": "#a84848",
+      "angle": 75,
+      "radius": 22,
+      "style": "biblioteca",
+      "agent": {
+        "name": "Dott.ssa Rita",
+        "role": "Ricercatrice",
+        "accessory": "book",
+        "skin": "#f5d0b0",
+        "hair": "#8a3b2a"
+      },
+      "description": "Ricerche sul web, confronti, riassunti, università e studio, report con fonti. Analizza i campioni (di informazioni) raccolti in giro.",
+      "keywords": [
+        "ricerca",
+        "cerca",
+        "confront",
+        "riassun",
+        "summary",
+        "report",
+        "analisi",
+        "studio",
+        "universit",
+        "unimi",
+        "esame",
+        "lezion",
+        "paper",
+        "prezzi",
+        "prezzo",
+        "mercato",
+        "notizie",
+        "news",
+        "informazion",
+        "quanto cost",
+        "fonti",
+        "spiega"
+      ]
     },
     {
-      "id": "design", "name": "Atelier Design", "icon": "🎨", "color": "#f28cb1", "roof": "#c4507c",
-      "angle": 285, "radius": 22, "style": "atelier",
-      "agent": { "name": "Greta", "role": "Designer", "accessory": "beret", "skin": "#f3c8a8", "hair": "#1f1f3a" },
-      "description": "UI e UX, grafica, 3D e three.js, siti vetrina, presentazioni, loghi, immagini.",
-      "keywords": ["design", "grafica", "ui", "ux", "3d", "three", "logo", "css", "layout", "colori", "font", "animazion", "mockup", "slide", "presentazion", "immagin", "icona", "stile", "mondo virtuale", "frontend", "virtual"]
+      "id": "design",
+      "name": "Atelier Habitat",
+      "icon": "🎨",
+      "color": "#f28cb1",
+      "roof": "#c4507c",
+      "angle": 285,
+      "radius": 22,
+      "style": "atelier",
+      "agent": {
+        "name": "Greta",
+        "role": "Designer",
+        "accessory": "beret",
+        "skin": "#f3c8a8",
+        "hair": "#1f1f3a"
+      },
+      "description": "UI e UX, grafica, 3D e three.js, siti vetrina, presentazioni, loghi. Disegna moduli belli da abitare.",
+      "keywords": [
+        "design",
+        "grafica",
+        "ui",
+        "ux",
+        "3d",
+        "three",
+        "logo",
+        "css",
+        "layout",
+        "colori",
+        "font",
+        "animazion",
+        "mockup",
+        "slide",
+        "presentazion",
+        "immagin",
+        "icona",
+        "stile",
+        "mondo virtuale",
+        "frontend",
+        "virtual"
+      ]
     },
     {
-      "id": "finanza", "name": "Fisco & Finanza", "icon": "💶", "color": "#7cc576", "roof": "#3f8a3a",
-      "angle": 45, "radius": 23, "style": "banca",
-      "agent": { "name": "Rag. Franco", "role": "Commercialista", "accessory": "glasses", "skin": "#e9bf98", "hair": "#9a9a9a" },
-      "description": "Fisco, agevolazioni, partita IVA, fatture, preventivi, investimenti, budget e conti.",
-      "keywords": ["fisc", "tasse", "iva", "fattur", "agevolazion", "bonus", "detrazion", "invest", "budget", "spes", "prevent", "costo", "costi", "conto", "banca", "mutuo", "economic", "bilancio", "reddit", "pension", "f24", "730"]
+      "id": "finanza",
+      "name": "Magazzino Risorse",
+      "icon": "💶",
+      "color": "#7cc576",
+      "roof": "#3f8a3a",
+      "angle": 45,
+      "radius": 23,
+      "style": "banca",
+      "agent": {
+        "name": "Rag. Franco",
+        "role": "Commercialista",
+        "accessory": "glasses",
+        "skin": "#e9bf98",
+        "hair": "#9a9a9a"
+      },
+      "description": "Fisco, agevolazioni, partita IVA, fatture, preventivi, investimenti, budget. Conta scorte, ossigeno ed euro.",
+      "keywords": [
+        "fisc",
+        "tasse",
+        "iva",
+        "fattur",
+        "agevolazion",
+        "bonus",
+        "detrazion",
+        "invest",
+        "budget",
+        "spes",
+        "prevent",
+        "costo",
+        "costi",
+        "conto",
+        "banca",
+        "mutuo",
+        "economic",
+        "bilancio",
+        "reddit",
+        "pension",
+        "f24",
+        "730"
+      ]
     },
     {
-      "id": "salute", "name": "Palestra Salute", "icon": "🚴", "color": "#f5c542", "roof": "#c79a10",
-      "angle": 315, "radius": 23, "style": "palestra",
-      "agent": { "name": "Coach Paola", "role": "Coach", "accessory": "cap", "skin": "#d79c74", "hair": "#2a1a10" },
-      "description": "Allenamenti Strava e potenza, sonno, HRV, nutrizione e acqua (in coppia con Paloma).",
-      "keywords": ["allenament", "strava", "bici", "ciclismo", "watt", "potenza", "ftp", "vo2", "sonno", "hrv", "dieta", "pasti", "calorie", "nutri", "acqua", "salute", "peso", "corsa", "palestra"]
+      "id": "salute",
+      "name": "Infermeria & Palestra",
+      "icon": "🩺",
+      "color": "#f5c542",
+      "roof": "#c79a10",
+      "angle": 315,
+      "radius": 23,
+      "style": "palestra",
+      "agent": {
+        "name": "Coach Paola",
+        "role": "Coach di bordo",
+        "accessory": "cap",
+        "skin": "#d79c74",
+        "hair": "#2a1a10"
+      },
+      "description": "Allenamenti Strava e potenza, sonno, HRV, nutrizione e acqua (con Paloma). Tiene in forma l'equipaggio.",
+      "keywords": [
+        "allenament",
+        "strava",
+        "bici",
+        "ciclismo",
+        "watt",
+        "potenza",
+        "ftp",
+        "vo2",
+        "sonno",
+        "hrv",
+        "dieta",
+        "pasti",
+        "calorie",
+        "nutri",
+        "acqua",
+        "salute",
+        "peso",
+        "corsa",
+        "palestra"
+      ]
     }
   ],
-
   "coworking": {
-    "id": "coworking", "name": "Coworking in piazza", "icon": "☕", "color": "#f4e3c1", "roof": "#d9a441",
-    "angle": 0, "radius": 15,
-    "description": "Dove lavorano gli agenti generalisti quando un compito non ha un ufficio preciso."
+    "id": "coworking",
+    "name": "Mensa della base",
+    "icon": "☕",
+    "color": "#f4e3c1",
+    "roof": "#d9a441",
+    "angle": 0,
+    "radius": 15,
+    "description": "La mensa sotto la cupola: qui lavorano gli astronauti generalisti quando un compito non ha un modulo preciso."
   },
-
   "council": {
-    "id": "consiglio", "name": "Palazzo del Consiglio", "icon": "🏛️", "color": "#f6efe2", "roof": "#d4a73c",
-    "angle": 180, "radius": 25,
+    "id": "consiglio",
+    "name": "Cupola del Consiglio",
+    "icon": "🏛️",
+    "color": "#f6efe2",
+    "roof": "#d4a73c",
+    "angle": 180,
+    "radius": 25,
     "active": false,
-    "description": "Il consiglio di revisione: più modelli diversi leggono lo stesso lavoro e votano. Si convoca dicendo «usa il consiglio».",
+    "description": "La cupola di vetro del consiglio di revisione: modelli diversi leggono lo stesso lavoro e votano. Si convoca dicendo «usa il consiglio».",
     "titlePrefix": "Consiglio",
     "members": [
-      { "id": "opus", "name": "Claude Opus 5.5", "seat": "Presidente", "provider": "claudeAgent", "model": "claude-opus-5-5", "color": "#e0875a", "accessory": "crown", "role": "Coordina, unisce i pareri e scrive il verdetto finale" },
-      { "id": "gemini", "name": "Gemini 4 Hydrogen", "seat": "Revisore", "provider": "antigravity", "model": "gemini-4-hydrogen", "options": { "thought_level": "high" }, "color": "#8a7cf0", "accessory": "sparkle", "role": "Revisione approfondita: correttezza, sicurezza, casi limite" },
-      { "id": "deepseek", "name": "DeepSeek V4.1 Flash", "seat": "Revisore", "provider": "opencode", "model": "opencode/deepseek-v4.1-flash-free", "options": { "variant": "high" }, "color": "#4d7cf3", "accessory": "whale", "role": "Seconda lettura indipendente, gratuita" }
+      {
+        "id": "opus",
+        "name": "Claude Opus 5.5",
+        "seat": "Presidente",
+        "provider": "claudeAgent",
+        "model": "claude-opus-5-5",
+        "color": "#e0875a",
+        "accessory": "crown",
+        "role": "Coordina, unisce i pareri e scrive il verdetto finale"
+      },
+      {
+        "id": "gemini",
+        "name": "Gemini 4 Hydrogen",
+        "seat": "Revisore",
+        "provider": "antigravity",
+        "model": "gemini-4-hydrogen",
+        "options": {
+          "thought_level": "high"
+        },
+        "color": "#8a7cf0",
+        "accessory": "sparkle",
+        "role": "Revisione approfondita: correttezza, sicurezza, casi limite"
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek V4.1 Flash",
+        "seat": "Revisore",
+        "provider": "opencode",
+        "model": "opencode/deepseek-v4.1-flash-free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#4d7cf3",
+        "accessory": "whale",
+        "role": "Seconda lettura indipendente, gratuita"
+      }
     ]
   },
-
   "islands": [
     {
-      "id": "claude", "name": "Isola Claude", "provider": "claudeAgent", "main": true,
-      "color": "#e0875a", "description": "L'isola principale: qui gli agenti Claude lavorano negli uffici specializzati."
+      "id": "claude",
+      "name": "Base Claude",
+      "provider": "claudeAgent",
+      "main": true,
+      "color": "#e0875a",
+      "description": "Il pianoro principale della base: qui gli astronauti Claude lavorano nei moduli specializzati."
     },
     {
-      "id": "opencode", "name": "Palazzo OpenCode", "provider": "opencode", "angle": 270, "distance": 52, "radius": 11,
-      "color": "#4d7cf3", "roof": "#2a4fb0", "icon": "🐋", "labs": 4, "floors": 2,
+      "id": "opencode",
+      "name": "Stazione OpenCode",
+      "provider": "opencode",
+      "angle": 270,
+      "distance": 52,
+      "radius": 11,
+      "color": "#4d7cf3",
+      "roof": "#2a4fb0",
+      "icon": "🐋",
+      "labs": 4,
+      "floors": 2,
       "model": "DeepSeek V4.1 Flash (free)",
-      "description": "I laboratori di OpenCode: ricercatori DeepSeek con camice, ognuno con il suo compito e mestiere."
+      "description": "La stazione di ricerca OpenCode: astronauti DeepSeek, ognuno con il suo compito e mestiere."
     },
     {
-      "id": "antigravity", "name": "Torre Antigravity", "provider": "antigravity", "angle": 90, "distance": 52, "radius": 11,
-      "color": "#8a7cf0", "roof": "#5643c9", "icon": "✨", "labs": 4, "floors": 2,
+      "id": "antigravity",
+      "name": "Stazione Antigravity",
+      "provider": "antigravity",
+      "angle": 90,
+      "distance": 52,
+      "radius": 11,
+      "color": "#8a7cf0",
+      "roof": "#5643c9",
+      "icon": "✨",
+      "labs": 4,
+      "floors": 2,
       "model": "Gemini 4 Hydrogen",
-      "description": "I laboratori di Antigravity: gli agenti Gemini 4 Hydrogen che possiamo interpellare."
+      "description": "La stazione che fluttua: gli astronauti Gemini 4 Hydrogen che possiamo interpellare."
     }
   ],
-
   "providers": {
-    "claudeAgent": { "label": "Claude", "color": "#e0875a", "island": "claude" },
-    "opencode": { "label": "OpenCode", "color": "#4d7cf3", "island": "opencode" },
-    "antigravity": { "label": "Gemini", "color": "#8a7cf0", "island": "antigravity" },
-    "antigravity_2": { "label": "Gemini", "color": "#8a7cf0", "island": "antigravity" },
-    "codex": { "label": "Codex", "color": "#3a3a3a", "island": "claude" }
+    "claudeAgent": {
+      "label": "Claude",
+      "color": "#e0875a",
+      "island": "claude"
+    },
+    "opencode": {
+      "label": "OpenCode",
+      "color": "#4d7cf3",
+      "island": "opencode"
+    },
+    "antigravity": {
+      "label": "Gemini",
+      "color": "#8a7cf0",
+      "island": "antigravity"
+    },
+    "antigravity_2": {
+      "label": "Gemini",
+      "color": "#8a7cf0",
+      "island": "antigravity"
+    },
+    "codex": {
+      "label": "Codex",
+      "color": "#3a3a3a",
+      "island": "claude"
+    }
   },
-
   "devices": {
-    "server": { "label": "blancoserver", "icon": "🖥️" },
-    "mac": { "label": "MacBook", "icon": "💻" },
-    "mobile": { "label": "Cellulare", "icon": "📱" }
+    "server": {
+      "label": "blancoserver",
+      "icon": "🖥️"
+    },
+    "mac": {
+      "label": "MacBook",
+      "icon": "💻"
+    },
+    "mobile": {
+      "label": "Cellulare",
+      "icon": "📱"
+    }
   },
-
   "projects": {
     "Studio Università": "ricerca",
     "UniSearch": "ingegneria",

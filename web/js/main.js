@@ -54,7 +54,7 @@ async function boot() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 8;
-  controls.maxDistance = 190;
+  controls.maxDistance = 260;
   controls.maxPolarAngle = deg(80);
   controls.screenSpacePanning = false;
   controls.autoRotateSpeed = 0.5;
@@ -80,10 +80,11 @@ async function boot() {
     ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const targets = [...world.pickables, ...[...app.people.values()].map((p) => p.hit)];
-    const hit = ray.intersectObjects(targets, false)[0];
-    if (!hit) return select(null);
-    const pick = hit.object.userData.pick;
-    select(pick, true);
+    const hits = ray.intersectObjects(targets, false);
+    if (!hits.length) return select(null);
+    // le scatole degli edifici contengono chi ci lavora: se il raggio tocca anche un astronauta, vince lui
+    const hit = hits.find((h) => h.object.userData.pick?.type === 'person') || hits[0];
+    select(hit.object.userData.pick, true);
   });
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse') return;
@@ -146,7 +147,7 @@ function overview() {
   const aspect = innerWidth / innerHeight;
   if (aspect < 0.8) return { target: new THREE.Vector3(0, 0, -4), pos: new THREE.Vector3(0, 128, 72) }; // telefono in verticale
   const d = clamp(165 / Math.min(aspect, 1.7), 112, 195);
-  return { target: new THREE.Vector3(0, 0, -2), pos: new THREE.Vector3(0, d * 0.62, d * 0.78) };
+  return { target: new THREE.Vector3(0, 0, -4), pos: new THREE.Vector3(0, d * 0.52, d * 0.84) };
 }
 
 function home(animate = true) {
@@ -267,6 +268,7 @@ function poof(pos, n = 10) {
   }
 }
 
+const SCREEN_OFF = new THREE.Color('#33415c');
 const CONFETTI = ['#ff8fa3', '#ffd166', '#7ee0c3', '#8a7cf0', '#5b8def'].map((c) => new THREE.MeshToonMaterial({ color: c }));
 function confetti(pos) {
   if (reducedMotion) return;
@@ -412,7 +414,12 @@ function freeSlot(place, task) {
     const s = place.slots.find((x) => x.seat === task.seat && !taken.has(x));
     if (s) return s;
   }
-  return place.slots.find((s) => !taken.has(s) && s.sit && !s.seat) || place.slots.find((s) => !taken.has(s)) || place.slots[place.slots.length - 1];
+  const free = place.slots.find((s) => !taken.has(s) && s.sit && !s.seat) || place.slots.find((s) => !taken.has(s) && !s.seat);
+  if (free) return free;
+  // tutti i posti occupati: un posto in piedi in più, poco davanti alla porta
+  const n = taken.size;
+  const local = new THREE.Vector3(((n % 5) - 2) * 1.1, place.slots[0].local.y, (place.D || 6) / 2 + 0.6 + Math.floor(n / 5) * 0.9);
+  return { local, world: place.toWorld ? place.toWorld(local) : place.doorW.clone(), facingW: (place.slots[0].facingW || 0), sit: false, extra: true };
 }
 
 function isFree(p) {
@@ -518,6 +525,7 @@ function release(id, a) {
   a.helpers = [];
   const p = a.person;
   p.task = null;
+  p.hurry = false;
   p.say('');
   p.anim = 'idle';
   if (p.kind === 'worker') {
@@ -548,7 +556,7 @@ function directorTick(dt) {
     if (app.far && a.phase !== 'going') { p.say(b.icon, b.cls + ' icon'); }
     else if (a.phase === 'going') p.say(t.state === 'waiting' ? b.html : '🏃 arrivo!', t.state === 'waiting' ? 'ask' : 'dim');
     else p.say(b.html, b.cls);
-    const dev = app.cfg.devices[t.device]?.icon || '';
+    const dev = esc(app.cfg.devices[t.device]?.icon || '');
     p.setTag(`${dev} ${esc(p.name)}`);
     p.tagEl.classList.remove('far');
     // schermo acceso alla scrivania
@@ -556,7 +564,7 @@ function directorTick(dt) {
     if (scr) {
       const on = a.phase === 'working' && ACTIVE.has(t.state);
       const flick = on ? 0.75 + Math.sin(now / 90 + p.t0) * 0.25 : 0;
-      scr.material.color.copy(on ? a.slot.desk.userData.screenColor : new THREE.Color('#33415c'));
+      scr.material.color.copy(on ? a.slot.desk.userData.screenColor : SCREEN_OFF);
       if (on) scr.material.color.multiplyScalar(flick + 0.25);
     }
   }
@@ -590,7 +598,7 @@ function directorTick(dt) {
     p.pause -= dt;
     if (p.pause <= 0) {
       p.pause = 3 + Math.random() * 6;
-      if (Math.random() < 0.15) p.say(['☕', '🎵', '💭', '👋', '🙂'][Math.floor(Math.random() * 5)], 'dim');
+      if (Math.random() < 0.15) p.say(['☕', '🪨', '🛰️', '👋', '🚀', '🌌'][Math.floor(Math.random() * 6)], 'dim');
       else { p.say(''); p.walkTo(route(p.position.clone(), { point: wanderPoint(p) }), () => {}); }
     }
   }
@@ -653,9 +661,9 @@ function taskCard(t) {
   const li = el('li');
   const b = el('button', `task ${t.state}`);
   b.type = 'button';
-  b.innerHTML = `<span class="ava" style="border-color:${prov.color || '#ccc'}">${place?.icon || '☕'}</span>
+  b.innerHTML = `<span class="ava" style="border-color:${esc(prov.color || '#ccc')}">${esc(place?.icon || '☕')}</span>
     <span><span class="t">${title}</span><span class="s">${who} · ${act}</span></span>
-    <span class="meta"><span title="${esc(dev.label || '')}">${dev.icon || ''}</span><span>${ago(t.startedAt)}</span></span>`;
+    <span class="meta"><span title="${esc(dev.label || '')}">${esc(dev.icon || '')}</span><span>${ago(t.startedAt)}</span></span>`;
   b.addEventListener('click', () => {
     const act2 = app.actors.get(t.id);
     if (act2) select({ type: 'person', id: act2.person.id }, true);
@@ -684,7 +692,7 @@ function renderUi() {
   $('#chips').innerHTML = chips.join('');
 
   const list = $('#task-list');
-  list.replaceChildren(...(active.length ? active.map(taskCard) : [el('li', 'empty', 'Tutti tranquilli: nessun agente al lavoro. Avvia un thread su T3 Code e guarda chi si alza dalla sedia.')]));
+  list.replaceChildren(...(active.length ? active.map(taskCard) : [el('li', 'empty', 'Base tranquilla: nessun astronauta al lavoro. Avvia un thread su T3 Code e guarda chi si alza dalla sedia.')]));
   const dl = $('#done-list');
   dl.replaceChildren(...(done.length ? done.slice(0, 8).map(taskCard) : [el('li', 'empty', 'Ancora niente negli ultimi 20 minuti.')]));
   $('#panel-summary').textContent = active.length ? `${active.length} al lavoro${waiting ? ` · ${waiting} ti aspetta` : ''}` : 'Nessuno al lavoro';
@@ -698,9 +706,9 @@ function renderLegend() {
     if (seenP.has(p.label)) continue;
     seenP.add(p.label);
     if (id === 'codex') continue;
-    items.push(`<li><span class="sw" style="background:${p.color}"></span>${esc(p.label)}</li>`);
+    items.push(`<li><span class="sw" style="background:${esc(p.color)}"></span>${esc(p.label)}</li>`);
   }
-  for (const d of Object.values(app.cfg.devices)) items.push(`<li>${d.icon} ${esc(d.label)}</li>`);
+  for (const d of Object.values(app.cfg.devices)) items.push(`<li>${esc(d.icon)} ${esc(d.label)}</li>`);
   $('#legend').innerHTML = items.join('');
 }
 
@@ -713,9 +721,10 @@ function select(pick, fly = false) {
     if (!p) return select(null);
     p.select(true);
     if (fly) focusOn(p.position, 16);
-  } else if (fly) {
+  } else {
     const pl = app.places.get(pick.id);
-    focusPlace(pl);
+    if (!pl) { app.selected = null; $('#inspector').hidden = true; return; }
+    if (fly) focusPlace(pl);
   }
   renderInspector();
 }
@@ -728,17 +737,18 @@ function renderInspector() {
   let html = '';
   if (pick.type === 'place') {
     const pl = app.places.get(pick.id);
+    if (!pl) return;
     const c = pl.cfg;
     const now = tasksAt(pl.id).filter((t) => ACTIVE.has(t.state));
     const today = app.state?.todayByPlace?.[pl.id] || 0;
-    html += `<h3>${pl.icon} ${esc(pl.name)}</h3>`;
+    html += `<h3>${esc(pl.icon)} ${esc(pl.name)}</h3>`;
     if (pl.kind === 'office') html += `<div class="sub">${esc(c.agent.name)} · ${esc(c.agent.role)}</div>`;
     if (pl.kind === 'lab') html += `<div class="sub">${esc(c.model || '')}</div>`;
     html += `<p>${esc(c.description || '')}</p>`;
     html += `<dl><dt>Ora</dt><dd>${now.length ? `${now.length} al lavoro` : 'tranquillo'}</dd><dt>Oggi</dt><dd>${today} compiti</dd></dl>`;
     if (pl.kind === 'council') {
       const st = app.state?.council || {};
-      html += `<ul class="members">${c.members.map((m) => `<li><span class="sw" style="width:12px;height:12px;border-radius:4px;background:${m.color}"></span><strong>${esc(m.name)}</strong> · ${esc(m.seat)}</li>`).join('')}</ul>`;
+      html += `<ul class="members">${c.members.map((m) => `<li><span class="sw" style="width:12px;height:12px;border-radius:4px;background:${esc(m.color)}"></span><strong>${esc(m.name)}</strong> · ${esc(m.seat)}</li>`).join('')}</ul>`;
       html += `<div class="howto">${st.inSession ? '🔔 Il consiglio è <strong>in seduta</strong>.' : st.active ? 'Il consiglio è pronto.' : 'Per ora è solo da guardare.'} Quando vuoi una revisione scrivi in un thread T3 Code <strong>«usa il consiglio»</strong>: Opus convoca Gemini 4 Hydrogen e DeepSeek, raccoglie i pareri e scrive il verdetto.</div>`;
     } else if (pl.kind === 'office') {
       html += `<div class="howto">Per chiamare ${esc(c.agent.name)}: in un thread scrivi <strong>«chiedi all'agente ${esc(c.id)}…»</strong> oppure inizia il messaggio con <code>@${esc(c.id)}</code>. In Claude Code è il subagente <code>${esc(c.id)}</code>.</div>`;
@@ -766,7 +776,7 @@ function renderInspector() {
         ${t.helpers?.length ? `<dt>Aiutanti</dt><dd>${t.helpers.length}</dd>` : ''}
       </dl>`;
     } else {
-      html += `<p>Si gode la piazza. Appena arriva un compito per ${home ? esc(home.name) : 'lui'} si mette al lavoro.</p>`;
+      html += `<p>Fa due passi sulla piazzola. Appena arriva un compito per ${home ? esc(home.name) : 'il suo modulo'} si mette al lavoro.</p>`;
     }
   }
   box.innerHTML = html;
@@ -810,6 +820,7 @@ function wireUi() {
     const p = $('#panel');
     const c = p.classList.toggle('collapsed');
     $('#panel-handle').setAttribute('aria-expanded', String(!c));
+    app.fit?.();
   });
   if (innerWidth <= 760) { $('#panel').classList.add('collapsed'); $('#panel-handle').setAttribute('aria-expanded', 'false'); }
 
@@ -865,18 +876,18 @@ function wireUi() {
 function startDemo() {
   app.authed = true;
   const titles = {
-    legale: ['Rivedi la convenzione Next Leaders', 'Privacy policy per Fluxo', 'Clausole NDA per OnionRings'],
-    seo: ['Audit SEO di blancostudio.dev', 'Sitemap e JSON-LD per Bazaar', 'Keyword per la landing GENZ'],
-    ingegneria: ['Refactor API di UniSearch', 'Test del retrieval Milvus', 'Fix del parser orari UniMi'],
-    informatica: ['Nuovo sottodominio con HTTPS', 'Backup notturno del server', 'Installa il connettore MCP'],
-    ricerca: ['Prezzi case a Rho', 'Riassunto paper sul RAG', 'Confronto bici gravel'],
-    design: ['Mondo 3D degli agenti', 'Nuovo logo OnionRings', 'Slide per la presentazione'],
-    finanza: ['Agevolazioni fiscali under 30', 'Budget mensile dicembre'],
-    salute: ['Piano ripetute VO2max', 'Analisi sonno della settimana'],
-    coworking: ['Meteo di domani', 'Bozza mail a Ringo'],
+    legale: ['Trattato sull\'uso del ghiaccio del polo', 'Contratto di noleggio del rover', 'Privacy dei dati dei sensori'],
+    seo: ['Segnale più forte verso la Terra', 'Sitemap del diario di bordo', 'Parole chiave per la missione Ares'],
+    ingegneria: ['Riparare il braccio del rover', 'Test del sistema di navigazione', 'API della serra idroponica'],
+    informatica: ['Riallineare l\'antenna ad alto guadagno', 'Backup notturno del server della base', 'Nuovo canale con la stazione orbitale'],
+    ricerca: ['Analisi campioni del cratere Jezero', 'Mappa del ghiaccio sotto la superficie', 'Riassunto paper sulle tempeste di sabbia'],
+    design: ['Nuovo modulo abitativo', 'Toppa della missione', 'Interfaccia del casco'],
+    finanza: ['Inventario di ossigeno e scorte', 'Budget della prossima missione'],
+    salute: ['Allenamento in bassa gravità', 'Controllo del sonno dell\'equipaggio'],
+    coworking: ['Meteo marziano di domani', 'Messaggio per la Terra'],
   };
   const kinds = ['terminal', 'edit', 'web', 'think', 'write', 'tool', 'search', 'memory'];
-  const texts = { terminal: 'npm run build', edit: 'world.js', web: 'prezzi case Rho 2026', tool: 'seoscope · page_audit', search: 'cerca nei file', memory: 'memoria · recall' };
+  const texts = { terminal: 'make rover-test', edit: 'navigazione.py', web: 'tempeste di sabbia marziane', tool: 'spettrometro · analizza', search: 'cerca nei registri', memory: 'memoria · recall' };
   const devices = ['server', 'mobile', 'mac'];
   let n = 0;
   const tasks = new Map();
@@ -932,11 +943,11 @@ function startDemo() {
     }
     push();
   }, 3000);
-  toast('🎬 Modalità dimostrazione: dati inventati');
+  toast('🎬 Simulazione di missione: dati inventati');
 }
 
 window.agentopoli = app;
 boot().catch((e) => {
   console.error(e);
-  $('#loading').innerHTML = '😵 Il villaggio non si è caricato. Ricarica la pagina; se succede ancora, WebGL potrebbe essere disattivato.';
+  $('#loading').innerHTML = '😵 La base non si è caricata. Ricarica la pagina; se succede ancora, WebGL potrebbe essere disattivato.';
 });

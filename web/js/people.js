@@ -3,17 +3,17 @@ import { CSS2DObject } from '../vendor/addons/renderers/CSS2DRenderer.js';
 import { THREE, mat, glow, box, cyl, sphere, capsule, torus, cone, at, deg, clamp, el, esc, reducedMotion } from './kit.js';
 
 export const ACTIVITY = {
-  terminal: ['💻', 'al terminale'],
+  terminal: ['💻', 'alla console di bordo'],
   tool: ['🧰', 'usa uno strumento'],
-  delegate: ['👥', 'delega un aiutante'],
-  memory: ['🧠', 'consulta la memoria'],
+  delegate: ['👥', 'chiama un collega'],
+  memory: ['🧠', "consulta l'archivio di bordo"],
   design: ['🎨', 'disegna'],
   edit: ['✏️', 'modifica un file'],
   search: ['🔍', 'cerca nei file'],
-  web: ['🌐', 'cerca sul web'],
+  web: ['🛰️', 'interroga la Terra (web)'],
   think: ['💭', 'sta pensando'],
   write: ['✍️', 'scrive la risposta'],
-  ask: ['✋', 'ti sta aspettando'],
+  ask: ['✋', 'chiama la base: ti aspetta'],
   read: ['📖', 'legge la richiesta'],
   error: ['⚠️', 'ha un problema'],
 };
@@ -59,10 +59,10 @@ function headwear(kind, color, hair) {
       break;
     }
     case 'headset': {
-      const band = torus(0.33, 0.035, mat('#2b3245'), Math.PI);
+      const band = torus(0.38, 0.035, mat('#2b3245'), Math.PI);
       band.position.y = 0.02;
       g.add(band);
-      for (const x of [-0.32, 0.32]) g.add(at(sphere(0.09, mat('#2b3245'), 10, 8), x, 0, 0));
+      for (const x of [-0.38, 0.38]) g.add(at(sphere(0.1, mat('#2b3245'), 10, 8), x, -0.1, 0));
       const mic = cyl(0.015, 0.015, 0.28, mat('#2b3245'), 4);
       mic.rotation.x = deg(80);
       mic.position.set(-0.26, -0.12, 0.16);
@@ -125,6 +125,11 @@ function headwear(kind, color, hair) {
       g.add(t);
       break;
     }
+    case 'antenna': {
+      g.add(at(cyl(0.015, 0.015, 0.3, mat('#5d6470'), 4), 0.16, 0.42, 0));
+      g.add(at(sphere(0.05, glow(color, 0.8), 8, 6), 0.16, 0.58, 0));
+      break;
+    }
     case 'goggles': {
       const band = torus(0.31, 0.03, mat('#46516b'));
       band.rotation.x = Math.PI / 2;
@@ -142,6 +147,11 @@ function headwear(kind, color, hair) {
 let PID = 0;
 
 export class Person {
+  static helmetGeo = new THREE.SphereGeometry(0.4, 20, 16);
+  static helmetMat = new THREE.MeshToonMaterial({ color: '#d9efff', transparent: true, opacity: 0.3, depthWrite: false });
+  static shineGeo = new THREE.SphereGeometry(0.06, 8, 6);
+  static shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75, depthWrite: false });
+
   constructor(opts) {
     this.id = opts.id || `p${++PID}`;
     this.name = opts.name || '';
@@ -162,72 +172,103 @@ export class Person {
 
     const g = new THREE.Group();
     this.group = g;
-    const shirt = opts.shirt || '#5b8def';
+    const shirt = opts.shirt || '#5b8def';   // colore del reparto
     const skin = opts.skin || '#f2c9a0';
     const hair = opts.hair || '#3b2a20';
-    const pants = opts.pants || '#46516b';
+    // tuta: bianca per la base Claude, tinta chiara del colore per le stazioni (coat)
+    const suitCol = opts.coat ? '#' + new THREE.Color(shirt).lerp(new THREE.Color('#ffffff'), 0.72).getHexString() : '#f4f3ef';
+    const suit = mat(suitCol);
+    const trim = mat(shirt);
+    const dark = mat('#3a3f4b');
 
-    // gambe
+    // gambe con stivali
     this.legs = [];
-    for (const x of [-0.11, 0.11]) {
+    for (const x of [-0.12, 0.12]) {
       const pivot = new THREE.Group();
       pivot.position.set(x, 0.48, 0);
-      const leg = capsule(0.09, 0.28, mat(pants));
-      leg.position.y = -0.24;
+      const leg = capsule(0.105, 0.26, suit);
+      leg.position.y = -0.22;
       pivot.add(leg);
-      const shoe = box(0.16, 0.08, 0.24, mat('#2b3245'), 0.03);
-      shoe.position.set(0, -0.46, 0.04);
-      pivot.add(shoe);
+      const knee = cyl(0.115, 0.115, 0.07, trim, 10);
+      knee.position.y = -0.2;
+      pivot.add(knee);
+      const boot = box(0.2, 0.14, 0.28, dark, 0.05);
+      boot.position.set(0, -0.44, 0.04);
+      pivot.add(boot);
       g.add(pivot);
       this.legs.push(pivot);
     }
-    // corpo
+    // busto
     this.torso = new THREE.Group();
     this.torso.position.y = 0.48;
     g.add(this.torso);
-    const body = capsule(0.26, 0.3, mat(shirt));
+    const body = capsule(0.28, 0.3, suit);
     body.position.y = 0.32;
     this.torso.add(body);
-    if (opts.coat) {
-      const coat = cyl(0.3, 0.36, 0.62, mat('#ffffff'), 14);
-      coat.position.y = 0.24;
-      this.torso.add(coat);
-    }
-    if (opts.tie) this.torso.add(at(box(0.07, 0.26, 0.03, mat(opts.tie)), 0, 0.42, 0.26));
-    // braccia
+    this.torso.add(at(box(0.6, 0.08, 0.5, dark, 0.03), 0, 0.12, 0));            // cintura
+    const chest = box(0.26, 0.18, 0.06, trim, 0.03);                            // pannello sul petto
+    chest.position.set(0, 0.42, 0.27);
+    this.torso.add(chest);
+    this.chestLight = sphere(0.035, glow('#6bff9a', 1.2), 8, 6);
+    this.chestLight.position.set(0.07, 0.44, 0.31);
+    this.torso.add(this.chestLight);
+    if (opts.tie) this.torso.add(at(box(0.06, 0.16, 0.03, mat(opts.tie)), -0.06, 0.42, 0.31));
+    // zaino del supporto vitale
+    const pack = box(0.46, 0.52, 0.22, suit, 0.07);
+    pack.position.set(0, 0.42, -0.31);
+    this.torso.add(pack);
+    this.torso.add(at(box(0.48, 0.1, 0.23, trim, 0.02), 0, 0.5, -0.31));
+    for (const x of [-0.12, 0.12]) this.torso.add(at(cyl(0.05, 0.05, 0.12, dark, 6), x, 0.73, -0.33));
+    // braccia con guanti colorati
     this.arms = [];
     for (const side of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(side * 0.33, 0.55, 0);
-      const arm = capsule(0.075, 0.26, mat(opts.coat ? '#ffffff' : shirt));
-      arm.position.y = -0.2;
+      pivot.position.set(side * 0.35, 0.55, 0);
+      const arm = capsule(0.085, 0.24, suit);
+      arm.position.y = -0.19;
       pivot.add(arm);
-      const hand = sphere(0.08, mat(skin), 8, 6);
-      hand.position.y = -0.4;
+      const hand = sphere(0.095, trim, 8, 6);
+      hand.position.y = -0.39;
       pivot.add(hand);
       this.torso.add(pivot);
       this.arms.push(pivot);
     }
-    // testa
+    // testa dentro il casco
     this.head = new THREE.Group();
     this.head.position.y = 0.98;
     this.torso.add(this.head);
-    this.head.add(sphere(0.3, mat(skin), 18, 14));
-    const hairCap = this.hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.315, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(hair));
+    this.head.add(sphere(0.27, mat(skin), 18, 14));
+    const hairCap = this.hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.285, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(hair));
     hairCap.rotation.x = deg(-18);
-    hairCap.castShadow = true;
     this.head.add(hairCap);
-    for (const x of [-0.1, 0.1]) {
-      this.head.add(at(sphere(0.035, mat('#1d2438'), 8, 6), x, 0.0, 0.28));
-      this.head.add(at(sphere(0.05, mat('#ffb3b3'), 8, 6), x * 1.8, -0.08, 0.24));
+    for (const x of [-0.09, 0.09]) {
+      this.head.add(at(sphere(0.034, mat('#1d2438'), 8, 6), x, 0.0, 0.25));
+      this.head.add(at(sphere(0.045, mat('#ffb3b3'), 8, 6), x * 1.8, -0.07, 0.21));
     }
-    this.mouth = box(0.08, 0.02, 0.02, mat('#7a3b3b'));
-    this.mouth.position.set(0, -0.1, 0.29);
+    this.mouth = box(0.07, 0.02, 0.02, mat('#7a3b3b'));
+    this.mouth.position.set(0, -0.09, 0.26);
     this.head.add(this.mouth);
-    const hw = headwear(opts.accessory, opts.accent || shirt, hair);
+    if (opts.accessory === 'glasses' || opts.glasses) this.head.add(headwear('glasses'));
+    const collar = torus(0.25, 0.06, trim);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = -0.3;
+    this.head.add(collar);
+    const helmet = new THREE.Mesh(this.constructor.helmetGeo, this.constructor.helmetMat);
+    helmet.position.y = 0.02;
+    helmet.renderOrder = 2;
+    this.head.add(helmet);
+    const shine = new THREE.Mesh(this.constructor.shineGeo, this.constructor.shineMat);
+    shine.position.set(-0.17, 0.2, 0.3);
+    shine.scale.set(1, 1.6, 0.5);
+    shine.rotation.z = 0.5;
+    shine.renderOrder = 3;
+    this.head.add(shine);
+    // segni del mestiere sopra il casco
+    const hw = headwear(opts.accessory === 'glasses' ? 'antenna' : opts.accessory, opts.accent || shirt, hair);
+    hw.position.y = 0.12;
+    hw.scale.setScalar(1.12);
     this.head.add(hw);
     this.float = hw.userData.float;
-    if (opts.glasses && opts.accessory !== 'glasses') this.head.add(headwear('glasses'));
     const acc = accessory(opts.accessory, opts.accent);
     if (acc.children.length) (acc.userData.hand === 'left' ? this.arms[0] : this.arms[1]).add(acc);
 
@@ -238,7 +279,7 @@ export class Person {
     this.ring.visible = false;
     g.add(this.ring);
     // area di tocco più grande dell'omino
-    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.9, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 2.1, 8), new THREE.MeshBasicMaterial({ visible: false }));
     hit.position.y = 0.95;
     hit.userData.pick = { type: 'person', id: this.id };
     g.add(hit);
@@ -248,15 +289,15 @@ export class Person {
     this.tagEl = el('div', 'lbl tag far', '');
     this.tag = new CSS2DObject(this.tagEl);
     this.tag.center.set(0.5, 1);
-    this.tag.position.y = 2.05;
+    this.tag.position.y = 2.2;
     g.add(this.tag);
     this.bubbleEl = el('div', 'lbl bubble', '');
     this.bubble = new CSS2DObject(this.bubbleEl);
     this.bubble.center.set(0.5, 1);
-    this.bubble.position.y = 2.45;
+    this.bubble.position.y = 2.62;
     this.bubble.visible = false;
     g.add(this.bubble);
-    this.setTag(opts.tag ?? this.name);
+    this.setTag(opts.tag ?? esc(this.name));
 
     g.scale.setScalar(this.scale);
     this.groundY = 0;
@@ -338,11 +379,13 @@ export class Person {
     const swing = reducedMotion ? 0 : 1;
     ll.position.y = 0.48; rl.position.y = 0.48;
     if (this.mode === 'walk') {
-      const s = Math.sin(tt * 10) * 0.6 * swing;
+      // bassa gravità: passi lenti e saltellanti
+      const s = Math.sin(tt * 6.5) * 0.5 * swing;
       ll.rotation.x = s; rl.rotation.x = -s;
-      la.rotation.set(-s * 0.8, 0, -0.08); ra.rotation.set(s * 0.8, 0, 0.08);
-      bob = Math.abs(Math.cos(tt * 10)) * 0.06 * swing;
+      la.rotation.set(-s * 0.7, 0, -0.25); ra.rotation.set(s * 0.7, 0, 0.25);
+      bob = Math.abs(Math.sin(tt * 6.5)) * 0.2 * swing;
       this.torso.position.y = 0.48 + bob;
+      ll.position.y = 0.48 + bob; rl.position.y = 0.48 + bob;
       this.head.rotation.set(0, 0, 0);
     } else if (this.mode === 'sit') {
       ll.rotation.x = -1.45; rl.rotation.x = -1.45;
@@ -353,6 +396,7 @@ export class Person {
       this.torso.position.y = 0.48;
       this.poseStand(tt, swing);
     }
+    if (this.chestLight) this.chestLight.visible = this.anim === 'idle' || Math.sin(tt * 8) > -0.2;
     if (this.float) {
       this.float.position.y = 0.62 + Math.sin(tt * 3) * 0.06 * swing;
       this.float.rotation.y = tt * 2;

@@ -57,6 +57,15 @@ def _tool_label(name: str) -> str:
     return name
 
 
+def _j(raw) -> dict:
+    """json.loads che non fa cadere tutta la raccolta per una riga rovinata."""
+    try:
+        v = json.loads(raw or "{}")
+        return v if isinstance(v, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
 def describe_item(item: dict) -> dict:
     """Trasforma l'ultimo turn item in un'attività leggibile. `kind` è sempre pubblicabile, `text` no."""
     t = item.get("type")
@@ -103,7 +112,12 @@ def describe_item(item: dict) -> dict:
 def collect(db: Path, env: str = "server", now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     since = _iso(now - timedelta(minutes=RECENT_MINUTES))
-    day_start = _iso(now.replace(hour=0, minute=0, second=0, microsecond=0))
+    try:
+        from zoneinfo import ZoneInfo
+        local = now.astimezone(ZoneInfo("Europe/Rome"))
+    except Exception:  # noqa: BLE001 — senza tzdata si usa UTC
+        local = now
+    day_start = _iso(local.replace(hour=0, minute=0, second=0, microsecond=0))
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
     con.row_factory = sqlite3.Row
     try:
@@ -134,8 +148,8 @@ def collect(db: Path, env: str = "server", now: datetime | None = None) -> dict:
             ).fetchone()
             if not th or th["deleted_at"]:
                 continue
-            tp = json.loads(th["payload_json"] or "{}")
-            rp = json.loads(r["run_payload"] or "{}")
+            tp = _j(th["payload_json"])
+            rp = _j(r["run_payload"])
             model = ((rp.get("modelSelection") or tp.get("modelSelection") or {}).get("model")) or ""
             lineage = tp.get("lineage") or {}
 
@@ -174,7 +188,7 @@ def collect(db: Path, env: str = "server", now: datetime | None = None) -> dict:
                     "select payload_json from orchestration_v2_projection_turn_items where run_id = ? and type = 'subagent' and status in ('pending','running','waiting')",
                     (r["run_id"],),
                 ):
-                    sp = json.loads(s["payload_json"])
+                    sp = _j(s["payload_json"])
                     if sp.get("origin") == "provider_native":
                         helpers.append({"title": _short(sp.get("title") or sp.get("progress") or "", 70),
                                         "text": _short(sp.get("prompt") or "", FIRST_TEXT_CHARS)})
@@ -186,7 +200,7 @@ def collect(db: Path, env: str = "server", now: datetime | None = None) -> dict:
             first_text = ""
             via = tp.get("creationSource") or ""
             if first:
-                fp = json.loads(first["payload_json"])
+                fp = _j(first["payload_json"])
                 first_text = _short(fp.get("text") or "", FIRST_TEXT_CHARS)
             if tp.get("createdBy") == "agent" or lineage.get("relationshipToParent") == "subagent":
                 via = "agent"
@@ -221,7 +235,8 @@ def collect(db: Path, env: str = "server", now: datetime | None = None) -> dict:
             (day_start,),
         ).fetchall()
         today_rows = [{"title": _short(x["title"], 90), "project": projects.get(x["project_id"], ""),
-                       "provider": x["provider_instance_id"], "status": x["status"]} for x in today]
+                       "provider": x["provider_instance_id"], "status": x["status"],
+                       "thread": f"{env}:{x['thread_id']}"} for x in today]
     finally:
         con.close()
     return {"env": env, "host": socket.gethostname(), "collectedAt": _iso(now), "tasks": tasks, "today": today_rows}

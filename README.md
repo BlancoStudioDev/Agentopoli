@@ -1,26 +1,29 @@
 # Agentopoli
 
-Il villaggio 3D degli agenti di Tommaso: **https://agenti.blancostudio.dev**
+La base su Marte degli agenti di Tommaso: **https://agenti.blancostudio.dev**
 
-Ogni thread di T3 Code (blancoserver, cellulare, Mac) diventa un omino che va nel suo ufficio e lavora
-alla scrivania; quando il thread finisce festeggia e torna in piazza. Senza login si vede tutto ma i
-titoli dei compiti sono nascosti. `?demo` mostra una simulazione con dati inventati.
+Un mondo marziano completo in three.js (terreno continuo con dune, crateri, un canyon, montagne e
+Olympus Mons all'orizzonte, rover, razzo, serre, lune), stile giocoso low-poly. Ogni thread di T3 Code
+(blancoserver, cellulare, Mac) diventa un **astronauta** che entra nella cupola del suo reparto e lavora
+alla scrivania; quando il thread finisce festeggia e torna sulla piazzola. Le cupole si aprono a spicchi
+verso la camera (del tutto da vicino o dall'alto) per mostrare chi lavora. Senza login si vede tutto ma
+i titoli dei compiti sono nascosti. `?demo` mostra una simulazione con dati inventati.
 
 ## Il mondo
 
-- **Isola Claude** (centro): uffici specializzati, ognuno con il suo agente residente
-  - ⚖️ Studio Legale · Avv. Lea · `legale`
-  - 🔎 Agenzia SEO & Web · Sergio SEO · `seo`
-  - ⚙️ Ingegneria Software · Ing. Bruno · `ingegneria`
-  - 🖥️ Ufficio Informatico · Nico · `informatica`
-  - 📚 Biblioteca & Ricerca · Dott.ssa Rita · `ricerca`
-  - 🎨 Atelier Design · Greta · `design`
-  - 💶 Fisco & Finanza · Rag. Franco · `finanza`
-  - 🚴 Palestra Salute · Coach Paola · `salute`
-  - ☕ Coworking in piazza · Claudio, per i compiti generici
-- 🏛️ **Palazzo del Consiglio**: Claude Opus 5.5 (presidente), Gemini 4 Hydrogen e DeepSeek V4.1 Flash.
-- 🐋 **Palazzo OpenCode** e ✨ **Torre Antigravity**, su isole collegate da ponti: laboratori dove
-  lavorano i compiti delegati a DeepSeek e a Gemini; il cappello di ogni ricercatore dice il mestiere.
+- **Base Claude** (centro): una cupola per reparto, ognuna con il suo astronauta residente
+  - ⚖️ Modulo Legale & Trattati · Avv. Lea · `legale`
+  - 📡 Torre Radio SEO · Sergio SEO · `seo`
+  - 🛠️ Officina Rover · Ing. Bruno · `ingegneria`
+  - 🛰️ Centro Comunicazioni · Nico · `informatica`
+  - 🔬 Laboratorio Geologico · Dott.ssa Rita · `ricerca`
+  - 🎨 Atelier Habitat · Greta · `design`
+  - 💶 Magazzino Risorse · Rag. Franco · `finanza`
+  - 🩺 Infermeria & Palestra · Coach Paola · `salute`
+  - ☕ Mensa della base · Claudio, per i compiti generici
+- 🏛️ **Cupola del Consiglio** (vetro geodetico): Claude Opus 5.5 presidente, Gemini 4 Hydrogen e DeepSeek V4.1 Flash.
+- 🐋 **Stazione OpenCode** (con il dirigibile‑balena) e ✨ **Stazione Antigravity** (cupola sospesa),
+  lungo le strade est e ovest: lì lavorano i compiti delegati a DeepSeek e a Gemini.
 
 Uffici, colori, parole chiave, membri del consiglio e mappatura progetto → ufficio stanno in
 `config/world.json` (il server la rilegge da solo quando cambia).
@@ -75,6 +78,6 @@ agenti e skill anche per Claude Code e OpenCode del Mac. Per toglierlo:
 ## Frontend
 
 `web/` statico, three.js 0.170 in `web/vendor` (niente CDN, CSP `script-src 'self'`).
-`js/world.js` isole ed edifici, `js/people.js` omini e pose, `js/main.js` regia, percorsi, interfaccia.
+`js/world.js` terreno, cupole e paesaggio, `js/people.js` astronauti e pose, `js/main.js` regia, percorsi, interfaccia.
 Link diretti agli edifici: `#legale`, `#consiglio`, `#opencode`… Tasti: H vista, N giorno/notte,
 G giro automatico, Esc chiudi. Il cielo segue l'ora di Milano.

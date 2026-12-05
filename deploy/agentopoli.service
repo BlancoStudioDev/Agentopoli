@@ -9,6 +9,7 @@ ExecStart=/usr/bin/python3 %h/code/agentopoli/server/agentopoli.py serve --port 
 Restart=on-failure
 RestartSec=3
 Environment=PYTHONUNBUFFERED=1
+Environment=AGENTOPOLI_SECURE=1
 NoNewPrivileges=true
 
 [Install]

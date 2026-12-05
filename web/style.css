@@ -6,7 +6,7 @@
   --paper-2: #f6f1e7;
   --line: #e6dccb;
   --shadow: 0 1px 0 rgba(35, 50, 74, .06), 0 8px 24px rgba(35, 50, 74, .12);
-  --accent: #e0875a;
+  --accent: #d9663a;
   --ok: #3f9a5a;
   --warn: #d9822b;
   --bad: #c9474b;
@@ -25,7 +25,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe3f2; color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #f2c7a1; color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
 :root[data-sky="night"] body { background: #16203a; }
 button, input { font: inherit; color: inherit; }
 h1, h2, p { margin: 0; }
@@ -129,7 +129,7 @@ dialog input { height: 44px; border-radius: 12px; border: 1px solid var(--line);
 .btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .btn.ghost { background: transparent; }
 
-.loading { position: fixed; inset: 0; display: grid; place-content: center; grid-auto-flow: column; gap: 10px; align-items: center; z-index: 20; background: #bfe3f2; font-weight: 700; color: #23324a; transition: opacity 400ms ease-out; }
+.loading { position: fixed; inset: 0; display: grid; place-content: center; grid-auto-flow: column; gap: 10px; align-items: center; z-index: 20; background: linear-gradient(#e09a6b, #f7d9bd); font-weight: 700; color: #23324a; transition: opacity 400ms ease-out; }
 .loading.gone { opacity: 0; pointer-events: none; }
 .loading .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); animation: bob 700ms ease-in-out infinite alternate; }
 .noscript { position: fixed; inset: 0; display: grid; place-content: center; }

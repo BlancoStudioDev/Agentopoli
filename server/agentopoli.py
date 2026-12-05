@@ -102,22 +102,42 @@ def check_password(pw: str) -> bool:
 
 
 class Sessions:
+    """Sessioni su file; se il file cambia da fuori (comando `password`) le ricarica: così la revoca vale subito."""
+
     def __init__(self):
         self.lock = threading.Lock()
-        self.data = load_json(SESSIONS_PATH, {})  # sha256(token) -> expiry epoch
+        self.mtime = None
+        self.data = {}
+        self._reload()
+
+    def _reload(self):
+        try:
+            m = SESSIONS_PATH.stat().st_mtime_ns
+        except FileNotFoundError:
+            m = None
+        if m != self.mtime:
+            self.data = load_json(SESSIONS_PATH, {})  # sha256(token) -> scadenza epoch
+            self.mtime = m
+
+    def _save(self):
+        save_json(SESSIONS_PATH, self.data)
+        self.mtime = SESSIONS_PATH.stat().st_mtime_ns
 
     def create(self) -> str:
         tok = secrets.token_urlsafe(32)
         with self.lock:
+            self._reload()
             t = time.time()
             self.data = {k: v for k, v in self.data.items() if v > t}
             self.data[hashlib.sha256(tok.encode()).hexdigest()] = t + SESSION_DAYS * 86400
-            save_json(SESSIONS_PATH, self.data)
+            self._save()
         return tok
 
     def valid(self, tok: str | None) -> bool:
         if not tok:
             return False
+        with self.lock:
+            self._reload()
         exp = self.data.get(hashlib.sha256(tok.encode()).hexdigest())
         return bool(exp and exp > time.time())
 
@@ -125,13 +145,14 @@ class Sessions:
         if not tok:
             return
         with self.lock:
+            self._reload()
             self.data.pop(hashlib.sha256(tok.encode()).hexdigest(), None)
-            save_json(SESSIONS_PATH, self.data)
+            self._save()
 
     def clear(self) -> None:
         with self.lock:
             self.data = {}
-            save_json(SESSIONS_PATH, self.data)
+            self._save()
 
 
 class RateLimit:
@@ -141,6 +162,8 @@ class RateLimit:
     def allow(self, key: str) -> bool:
         t = time.time()
         with self.lock:
+            if len(self.hits) > 2000:
+                self.hits = {k: v for k, v in self.hits.items() if v and v[-1] > t - self.window}
             lst = [x for x in self.hits.get(key, []) if x > t - self.window]
             self.hits[key] = lst
             return len(lst) < self.n
@@ -173,6 +196,7 @@ class Classifier:
         self.providers = cfg.get("providers", {})
         self.council_prefix = norm(cfg["council"].get("titlePrefix", "Consiglio"))
         self.members = cfg["council"]["members"]
+        self._cache: dict = {}
 
     def _score(self, text: str, weight: int, scores: dict) -> None:
         t = " " + norm(text) + " "
@@ -183,6 +207,15 @@ class Classifier:
                     scores[oid] = scores.get(oid, 0) + weight
 
     def specialty(self, title: str, first: str, project: str) -> str | None:
+        key = (title, first, project)
+        if key in self._cache:
+            return self._cache[key]
+        if len(self._cache) > 5000:
+            self._cache.clear()
+        self._cache[key] = out = self._specialty(title, first, project)
+        return out
+
+    def _specialty(self, title: str, first: str, project: str) -> str | None:
         for src in (title, first[:80]):
             for m in self.TAG.finditer(norm(src)):
                 if m.group(1) in self.offices:
@@ -240,7 +273,10 @@ class World:
     def ingest(self, env: str, snap: dict):
         with self.lock:
             self.remote[env] = {"snap": snap, "seen": time.time()}
-        self.rebuild()
+        try:
+            self.rebuild()
+        except Exception as e:  # noqa: BLE001
+            print("errore ricostruendo lo stato dopo ingest:", type(e).__name__, e, file=sys.stderr, flush=True)
 
     def poll_local(self):
         try:
@@ -275,8 +311,13 @@ class World:
             t.pop("firstText", None)
 
         stats: dict[str, int] = {}
+        seen_threads = set()
         for r in today:
-            pl = self.classifier.place({"title": r["title"], "project": r["project"], "provider": r["provider"], "firstText": ""})
+            key = r.get("thread") or r.get("title")
+            if key in seen_threads:
+                continue
+            seen_threads.add(key)
+            pl = self.classifier.place({"title": r.get("title", ""), "project": r.get("project", ""), "provider": r.get("provider", ""), "firstText": ""})
             stats[pl["place"]] = stats.get(pl["place"], 0) + 1
 
         state = {
@@ -284,11 +325,12 @@ class World:
             "envs": envs,
             "tasks": sorted(tasks, key=lambda t: t.get("startedAt") or ""),
             "todayByPlace": stats,
-            "todayTotal": len(today),
+            "todayTotal": len(seen_threads),
             "council": {"active": bool(self.cfg["council"].get("active")),
                         "inSession": any(t["place"] == "consiglio" and t["state"] in ("working", "waiting", "queued") for t in tasks)},
         }
         public = dict(state)
+        public["envs"] = {k: {"online": v["online"], "lastSeen": v.get("lastSeen")} for k, v in envs.items()}
         public["tasks"] = [self._redact(t) for t in tasks]
         public["tasks"].sort(key=lambda t: t.get("startedAt") or "")
         sig = json.dumps([state["tasks"], stats, state["council"], {k: v["online"] for k, v in envs.items()}],
@@ -318,8 +360,11 @@ class World:
 
     def loop(self):
         while True:
-            self.poll_local()
-            self.rebuild()
+            try:
+                self.poll_local()
+                self.rebuild()
+            except Exception as e:  # noqa: BLE001 — il ciclo non deve mai morire
+                print("errore nel ciclo di aggiornamento:", type(e).__name__, e, file=sys.stderr, flush=True)
             time.sleep(POLL_SECONDS)
 
 
@@ -327,6 +372,7 @@ WORLD: World
 SESSIONS: Sessions
 LOGIN_RL = RateLimit()
 STREAMS = threading.BoundedSemaphore(MAX_STREAMS)
+LOGIN_SLOTS = threading.BoundedSemaphore(4)
 
 
 # ───────────────────────── HTTP ─────────────────────────
@@ -388,11 +434,15 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n))
 
     def secure_cookie(self) -> str:
+        if os.environ.get("AGENTOPOLI_SECURE") == "1":
+            return "; Secure"
         proto = self.headers.get("X-Forwarded-Proto", "")
         return "; Secure" if proto == "https" else ""
 
     # routes
     def do_HEAD(self):
+        if urlparse(self.path).path == "/api/stream":
+            return self.json(405, {"error": "usa GET"})
         self.do_GET()
 
     def do_GET(self):
@@ -413,16 +463,12 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path == "/api/login":
-                ip = self.client_ip()
-                if not LOGIN_RL.allow(ip):
-                    return self.json(429, {"error": "Troppi tentativi: riprova tra qualche minuto."})
-                data = self.body_json(10_000)
-                if not check_password(str(data.get("password", ""))):
-                    LOGIN_RL.fail(ip)
-                    return self.json(401, {"error": "Password non corretta."})
-                tok = SESSIONS.create()
-                c = f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_DAYS * 86400}{self.secure_cookie()}"
-                return self.json(200, {"ok": True}, {"Set-Cookie": c})
+                if not LOGIN_SLOTS.acquire(timeout=5):
+                    return self.json(503, {"error": "Troppe richieste: riprova tra poco."})
+                try:
+                    return self.login()
+                finally:
+                    LOGIN_SLOTS.release()
             if path == "/api/logout":
                 SESSIONS.drop(self.cookie(COOKIE))
                 return self.json(200, {"ok": True}, {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{self.secure_cookie()}"})
@@ -431,39 +477,52 @@ class Handler(BaseHTTPRequestHandler):
                 env = token_env(auth[7:].strip() if auth.startswith("Bearer ") else None)
                 if not env:
                     return self.json(401, {"error": "token non valido"})
-                snap = self.body_json()
-                if not isinstance(snap.get("tasks"), list):
+                snap = clean_snapshot(self.body_json(), env)
+                if snap is None:
                     return self.json(400, {"error": "formato non valido"})
-                snap["tasks"] = snap["tasks"][:200]
-                snap["today"] = (snap.get("today") or [])[:2000]
                 WORLD.ingest(env, snap)
                 return self.json(200, {"ok": True, "env": env})
         except (ValueError, json.JSONDecodeError) as e:
             return self.json(400, {"error": str(e)})
         return self.json(404, {"error": "non trovato"})
 
+    def login(self):
+        ip = self.client_ip()
+        if not LOGIN_RL.allow(ip):
+            return self.json(429, {"error": "Troppi tentativi: riprova tra qualche minuto."})
+        data = self.body_json(10_000)
+        if not isinstance(data, dict) or not check_password(str(data.get("password", ""))):
+            LOGIN_RL.fail(ip)
+            return self.json(401, {"error": "Password non corretta."})
+        tok = SESSIONS.create()
+        c = f"{COOKIE}={tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_DAYS * 86400}{self.secure_cookie()}"
+        return self.json(200, {"ok": True}, {"Set-Cookie": c})
+
     def stream(self):
         if not STREAMS.acquire(blocking=False):
             return self.json(503, {"error": "troppe connessioni"})
         try:
-            authed = self.authed()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Accel-Buffering", "no")
-            self.send_header("Connection", "keep-alive")
+            self.send_header("Connection", "close")
             for k, v in SEC_HEADERS.items():
                 self.send_header(k, v)
             self.end_headers()
             seen = -1
             last_beat = 0.0
-            deadline = time.time() + 3600  # il browser si riconnette da solo
+            deadline = time.time() + 900  # il browser si riconnette da solo
+            was_authed = None
             while time.time() < deadline:
                 with WORLD.cond:
                     if WORLD.version == seen:
                         WORLD.cond.wait(timeout=15)
                     v = WORLD.version
-                    st = WORLD.full if authed else WORLD.public
+                authed = self.authed()   # ricontrollato a ogni giro: logout e cambio password valgono subito
+                if authed != was_authed:
+                    seen, was_authed = -1, authed
+                st = WORLD.full if authed else WORLD.public
                 if v != seen:
                     payload = json.dumps(st, ensure_ascii=False)
                     self.wfile.write(f"event: state\ndata: {payload}\n\n".encode())
@@ -491,6 +550,41 @@ class Handler(BaseHTTPRequestHandler):
             ctype += "; charset=utf-8"
         cache = "public, max-age=604800, immutable" if "/vendor/" in str(p) else "no-cache"
         return self.send(200, p.read_bytes(), ctype, cache=cache)
+
+
+STATES = {"working", "waiting", "queued", "done", "failed", "stopped"}
+
+
+def _s(v, n=200) -> str:
+    return v[:n] if isinstance(v, str) else ""
+
+
+def clean_snapshot(snap, env: str) -> dict | None:
+    """Normalizza quello che manda un reporter remoto: campi noti, tipi giusti, lunghezze limitate."""
+    if not isinstance(snap, dict) or not isinstance(snap.get("tasks"), list):
+        return None
+    tasks = []
+    for t in snap["tasks"][:200]:
+        if not isinstance(t, dict) or not isinstance(t.get("id"), str) or t.get("state") not in STATES:
+            continue
+        act = t.get("activity") if isinstance(t.get("activity"), dict) else {}
+        helpers = [h for h in t["helpers"] if isinstance(h, dict)][:6] if isinstance(t.get("helpers"), list) else []
+        tasks.append({
+            "id": f"{env}:{_s(t['id'], 120).split(':', 1)[-1]}", "env": env, "via": _s(t.get("via"), 20) or "desktop",
+            "provider": _s(t.get("provider"), 40), "model": _s(t.get("model"), 80), "project": _s(t.get("project"), 120),
+            "title": _s(t.get("title"), 120), "firstText": _s(t.get("firstText"), 400), "state": t["state"],
+            "activity": {"kind": _s(act.get("kind"), 20) or "think", "text": _s(act.get("text"), 100)},
+            "helpers": [{"title": _s(h.get("title"), 90), "text": _s(h.get("text"), 400)} for h in helpers],
+            "parentId": f"{env}:{_s(t['parentId'], 120).split(':', 1)[-1]}" if isinstance(t.get("parentId"), str) else None,
+            "startedAt": _s(t.get("startedAt"), 40) or None, "endedAt": _s(t.get("endedAt"), 40) or None,
+        })
+    today = []
+    for r in (snap["today"][:2000] if isinstance(snap.get("today"), list) else []):
+        if isinstance(r, dict):
+            today.append({"title": _s(r.get("title"), 120), "project": _s(r.get("project"), 120),
+                          "provider": _s(r.get("provider"), 40), "status": _s(r.get("status"), 20),
+                          "thread": _s(r.get("thread"), 120)})
+    return {"tasks": tasks, "today": today}
 
 
 def public_config(cfg: dict) -> dict:
