@@ -164,7 +164,9 @@ dialog input { height: 40px; padding: 0 12px; border-radius: var(--r-sm); border
 .noscript { position: fixed; inset: 0; display: grid; place-content: center; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+/* pop usa la proprietà scale, non transform: il transform delle etichette 3D lo scrive CSS2DRenderer per posizionarle,
+   e un'animazione su transform lo sovrascriveva facendo comparire il fumetto in alto a sinistra */
+@keyframes pop { from { scale: .6; opacity: 0; } to { scale: 1; opacity: 1; } }
 @keyframes drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes bob { from { transform: translateY(-4px); } to { transform: translateY(4px); } }
 
@@ -219,7 +221,7 @@ dialog input { height: 40px; padding: 0 12px; border-radius: var(--r-sm); border
 .sign { padding: 5px 11px; border-radius: 999px; background: rgba(255, 253, 248, .94); border: 2px solid var(--c, #ccc); font-size: 13px; font-weight: 800; color: #23324a; white-space: nowrap; box-shadow: 0 4px 10px rgba(35, 50, 74, .15); display: flex; gap: 6px; align-items: center; }
 .sign .n { font-size: 11px; font-weight: 800; background: var(--c); color: #fff; border-radius: 999px; padding: 1px 7px; }
 .sign.small { font-size: 11px; padding: 3px 8px; }
-.bubble { position: relative; max-width: 190px; padding: 5px 9px; border-radius: 12px; background: #fff; color: #23324a; font-size: 12px; font-weight: 700; line-height: 1.25; box-shadow: 0 4px 10px rgba(35, 50, 74, .18); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: pop 220ms cubic-bezier(.2, 1.4, .4, 1); }
+.bubble { position: relative; max-width: 190px; padding: 5px 9px; border-radius: 12px; background: #fff; color: #23324a; font-size: 12px; font-weight: 700; line-height: 1.25; box-shadow: 0 4px 10px rgba(35, 50, 74, .18); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform-origin: 50% 100%; animation: pop 220ms cubic-bezier(.2, 1.4, .4, 1); }
 .bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; background: inherit; transform: translateX(-50%) rotate(45deg); }
 .bubble.ask { background: #ffe9c7; }
 .bubble.done { background: #dff3e4; }
