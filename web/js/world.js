@@ -1052,7 +1052,7 @@ function makeLab(isl, place, crew = null) {
   const sub = label(esc(isl.model || ''), 'tag', null);
   sub.position.set(0, group.userData.top + 7.5, 0);
   root.add(sub);
-  const bench = crew ? makeOnCallBenches(root, crew, isl.color) : [];
+  const bench = crew ? [...makeOnCallBenches(root, crew, isl.color), ...makeWorkshop(root, crew)] : [];
   Object.assign(place, {
     D: LAB_R * 2, root, walls, roof: null, prop, slots, sign, stairs: null, levitate: false, dome: true, bench,
     door: new THREE.Vector3(0, 0, doorZ), beacon: group.userData.beacon, vent: group.userData.vent,
@@ -1101,6 +1101,40 @@ function makeOnCallBenches(root, crew, color) {
       });
     });
   }
+  return seats;
+}
+
+// Bottega degli apprendisti: due scrivanie all'aperto sul lato sud della stazione. I Nemotron ci lavorano
+// alle bozze (poi riviste da qualcuno più forte) e ci restano anche quando non hanno niente da fare.
+function makeWorkshop(root, crew) {
+  const ids = (crew.members || []).filter((m) => m.tier === 'apprendista').map((m) => m.id);
+  if (!ids.length) return [];
+  const seats = [];
+  const g = new THREE.Group();
+  // pedana e tettoia leggera
+  g.add(at(box(2.6, 0.08, 2.4 * ids.length + 0.6, mat('#d8d2c4'), 0.03), -9.0, 0.05, 0));
+  for (const z of [-(1.2 * ids.length + 0.1), 1.2 * ids.length + 0.1]) {
+    g.add(at(cyl(0.05, 0.05, 2.6, mat(C.metalDark), 6), -10.1, 1.3, z));
+    g.add(at(cyl(0.05, 0.05, 2.6, mat(C.metalDark), 6), -7.9, 1.3, z));
+  }
+  // solo travi, niente tetto pieno: dall'alto si devono vedere gli apprendisti al lavoro
+  for (const x of [-10.1, -7.9]) g.add(at(box(0.1, 0.1, 2.4 * ids.length + 0.3, mat('#76b900'), 0.02), x, 2.6, 0));
+  g.add(at(box(1.6, 0.36, 0.06, mat('#76b900'), 0.02), -9.0, 2.75, 1.2 * ids.length + 0.1));
+  const sign = label(`🔧 ${esc(crew.apprentices?.name || 'Bottega degli apprendisti')}`, 'tag far', null);
+  sign.position.set(-9.0, 3.4, 0);
+  g.add(sign);
+  ids.forEach((id, i) => {
+    const z = (i - (ids.length - 1) / 2) * 2.2;
+    const d = desk('#e4e0d6', '#9be15d');
+    d.position.set(-9.35, 0.09, z);
+    d.rotation.y = -Math.PI / 2;
+    g.add(d);
+    seats.push({
+      crew: id, workshop: true, local: new THREE.Vector3(-8.5, 0.09, z), facing: -Math.PI / 2, sit: true, desk: d,
+      exit: [new THREE.Vector3(-7.5, 0, z), new THREE.Vector3(-7.2, 0, 6.5), new THREE.Vector3(-1.2, 0, 9.2)],
+    });
+  });
+  root.add(g);
   return seats;
 }
 
@@ -1284,7 +1318,7 @@ export function buildWorld(scene, cfg, quality) {
     p.bridgeArc = () => 0;
     for (const s of p.slots) { s.world = p.toWorld(s.local); s.facingW = s.facing + p.root.rotation.y; }
     for (const s of p.bench) {
-      s.world = p.toWorld(s.local).setY(0);
+      s.world = p.toWorld(s.local).setY(s.local.y);
       s.facingW = s.facing + p.root.rotation.y;
       s.exitW = s.exit.map((v) => p.toWorld(v).setY(0));
     }

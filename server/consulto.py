@@ -7,15 +7,21 @@ Mentre lavora, l'astronauta compare ad Agentopoli (file in data/consulti, letto 
 
     python3 server/consulto.py --chi qwen-27b --titolo "Consiglio · Qwen 3.8 27B · revisione login" < fascicolo.md
     python3 server/consulto.py --chi gpt-oss --file fascicolo.md
+    python3 server/consulto.py --chi nemotron-ultra --revisore qwen-max --titolo "Nemotron 3 Ultra 550B · parser date" --file compito.md
+    python3 server/consulto.py --chi nemotron-vl --immagine schermata.png --file domanda.md
     python3 server/consulto.py --elenco
 
+Con --revisore la bozza passa subito a un modello più forte, che elenca i problemi e restituisce la versione
+corretta (Bottega degli apprendisti: il lavoro dei Nemotron va sempre rivisto da qualcuno più in alto).
+
 Uscita: la risposta su stdout. Codici: 0 ok, 1 errore del modello o della rete, 2 uso sbagliato,
-3 fascicolo troppo lungo per quel modello.
+3 fascicolo troppo lungo per quel modello, 4 bozza pronta ma revisione fallita.
 Solo libreria standard. La chiave di OmniRoute si legge da file e non viene mai stampata.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import math
 import os
@@ -95,11 +101,16 @@ class Spool:
             pass
 
 
-def ask(model: str, system: str, text: str, max_tokens: int) -> str:
+def ask(model: str, system: str, text: str, max_tokens: int, image: Path | None = None) -> str:
     key = KEY_FILE.read_text().strip()
+    content: object = text
+    if image:
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}.get(image.suffix.lower(), "image/png")
+        url = f"data:{mime};base64,{base64.b64encode(image.read_bytes()).decode()}"
+        content = [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": url}}]
     body = json.dumps({
         "model": model, "max_tokens": max_tokens, "temperature": 0.2,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
     }).encode()
     for attempt in (1, 2):
         req = urllib.request.Request(f"{BASE_URL}/chat/completions", data=body, method="POST",
@@ -135,6 +146,8 @@ def main() -> int:
     ap.add_argument("--file", type=Path, help="fascicolo da leggere (altrimenti stdin)")
     ap.add_argument("--sistema", help="istruzioni di sistema (facoltative)")
     ap.add_argument("--max-output", type=int, default=None)
+    ap.add_argument("--revisore", help="chi rivede subito la bozza (es. qwen-max): restituisce problemi e versione corretta")
+    ap.add_argument("--immagine", type=Path, help="immagine da far guardare (solo modelli con vision, es. nemotron-vl)")
     ap.add_argument("--elenco", action="store_true", help="mostra gli astronauti disponibili e i loro limiti")
     a = ap.parse_args()
     crew = load_crew()
@@ -146,6 +159,13 @@ def main() -> int:
     m = find(crew, a.chi)
     if not m:
         print(f"non conosco «{a.chi}»: usa --elenco", file=sys.stderr)
+        return 2
+    rv = find(crew, a.revisore) if a.revisore else None
+    if a.revisore and not rv:
+        print(f"non conosco il revisore «{a.revisore}»: usa --elenco", file=sys.stderr)
+        return 2
+    if a.immagine and not (m.get("vision") and a.immagine.is_file()):
+        print(f"{m['name']} non legge immagini, oppure il file non esiste", file=sys.stderr)
         return 2
     text = a.file.read_text() if a.file else sys.stdin.read()
     if not text.strip():
@@ -164,13 +184,32 @@ def main() -> int:
     title = a.titolo or f"Consulto · {m['name']}"
     spool = Spool(m, title)
     try:
-        out = ask(model_key(m["model"]), system, text, max_out)
+        out = ask(model_key(m["model"]), system, text, max_out, a.immagine)
     except Exception as e:  # noqa: BLE001
         spool.end(False)
         print(f"{m['name']} non ha risposto: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     spool.end(True)
-    print(out)
+    if not rv:
+        print(out)
+        return 0
+    # revisione di un modello più forte: la bozza da sola non si usa
+    rsys = (f"Sei {rv['name']}, revisore dell'equipaggio di Agentopoli. Ricevi il compito dato a un apprendista "
+            f"({m['name']}) e la sua bozza. Controlla che rispetti il compito, cerca errori, casi limite e problemi di "
+            "sicurezza. Rispondi in italiano con: 1) i problemi trovati, in breve; 2) la versione corretta completa, "
+            "oppure «la bozza è corretta» se non c'è niente da cambiare. Non inventare requisiti che il compito non chiede.")
+    rtext = f"## Compito\n\n{text}\n\n## Bozza di {m['name']}\n\n{out}"
+    tail = title.split("·", 1)[-1].strip() if "·" in title else title
+    rspool = Spool(rv, f"Revisione · {rv['name']} · {tail}")
+    try:
+        review = ask(model_key(rv["model"]), rsys, rtext, int(rv.get("maxOutputTokens") or 8000))
+    except Exception as e:  # noqa: BLE001
+        rspool.end(False)
+        print(f"## Bozza di {m['name']} (NON revisionata)\n\n{out}")
+        print(f"{rv['name']} non ha risposto: {type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    rspool.end(True)
+    print(f"## Bozza di {m['name']}\n\n{out}\n\n## Revisione di {rv['name']}\n\n{review}")
     return 0
 
 

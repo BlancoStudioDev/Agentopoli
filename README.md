@@ -57,7 +57,7 @@ C'è una gerarchia:
 |---|---|---|---|
 | 👑 Gran Consiglio | Opus (presidente), Gemini 4 Hydrogen, DeepSeek V4.1 Flash (riserva: Token Harbor) | `delegate_task`, con strumenti | sì |
 | 🧪 Commissione Qwen | Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B | `delegate_task` su OpenCode (xKiro) | no |
-| 🎓 Commissione Cadetti | Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8 | consulto sul solo fascicolo (≤ ~60k token) | no |
+| 🎓 Commissione Cadetti | Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8, ERNIE 5.5 Flash | consulto sul solo fascicolo (≤ ~60k token) | no |
 | ⚡ Commissione Lampo | Qwen 3.8 27B, GPT-OSS 120B, GPT-OSS 20B | consulto Groq sul solo fascicolo (≤ ~5k token) | no |
 
 I consigli minori fanno solo segnalazioni: il presidente le verifica e, se serve, le rinvia al Gran
@@ -70,7 +70,14 @@ siede alla tavola rotonda, le commissioni ai banchi con i leggii e il cristallo 
 `crew` in `world.json`, skill `equipaggio`. Regola: questi modelli non si usano mai di propria
 iniziativa, solo quando Tommaso li nomina («usa un subagente di Qwen 3.7 Max per…»), e fanno il ruolo
 che dice lui. Eccezione: Qwen 3.8 Max (`autonomous: true`) gli agenti possono usarlo da soli per
-programmare, come DeepSeek V4.1 Flash; nel mondo non sta in panchina ma gira per la stazione. Quelli con `via: opencode` lavorano come subagenti OpenCode (`omniroute/...` in
+programmare, come DeepSeek V4.1 Flash; nel mondo non sta in panchina ma gira per la stazione.
+
+🔧 **Bottega degli apprendisti** (lato sud della Stazione OpenCode): Nemotron 3 Ultra 550B e Nemotron 3.5
+Super VL, gratis su OpenRouter, deboli nei test indipendenti ma velocissimi. Gli agenti possono dargli da
+soli compiti minori (bozze di codice, test, conversioni, riassunti, screenshot) con un consulto, e la bozza la
+rivede sempre un modello più forte prima dell'uso:
+
+    python3 server/consulto.py --chi nemotron-ultra --revisore qwen-max --titolo "Nemotron 3 Ultra 550B · tema" --file compito.md Quelli con `via: opencode` lavorano come subagenti OpenCode (`omniroute/...` in
 `~/.config/opencode/opencode.jsonc`). Quelli Groq (`via: consulto`) non reggono il prompt di OpenCode
 (limite di ~8000 token al minuto) e si usano con un consulto senza strumenti:
 

@@ -435,12 +435,13 @@
           "qwen-flash",
           "qwen36-27b",
           "qwen-vl",
-          "sensenova"
+          "sensenova",
+          "ernie"
         ],
         "relatore": "qwen-plus",
         "how": "consulto",
         "howText": "consulto via OmniRoute (xKiro) senza strumenti: leggono solo il fascicolo, fino a ~60.000 token",
-        "description": "Modelli più piccoli o di altre famiglie: una lettura veloce del solo fascicolo. Non votano e pesano meno."
+        "description": "Modelli più piccoli o di altre famiglie (Qwen, SenseNova, ERNIE): una lettura veloce del solo fascicolo. Non votano e pesano meno."
       },
       {
         "id": "lampo",
@@ -733,8 +734,79 @@
         "good": "pareri brevissimi in meno di un secondo",
         "maxInputTokens": 5000,
         "maxOutputTokens": 1200
+      },
+      {
+        "id": "ernie",
+        "name": "ERNIE 5.5 Flash",
+        "role": "Cadetto ospite",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/openrouter/baidu/ernie-5.5-flash-preview:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#2f6bff",
+        "accessory": "beret",
+        "maxInputTokens": 60000,
+        "aliases": [
+          "ernie",
+          "ernie 5.5",
+          "ernie 5.5 flash",
+          "baidu"
+        ],
+        "good": "lavoro d'ufficio e automazioni, famiglia diversa dai Qwen"
+      },
+      {
+        "id": "nemotron-ultra",
+        "name": "Nemotron 3 Ultra 550B",
+        "role": "Apprendista programmatore",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+        "tier": "apprendista",
+        "autonomous": true,
+        "autonomousFor": "bozze di codice e compiti minori, sempre revisionati",
+        "maxInputTokens": 100000,
+        "maxOutputTokens": 8000,
+        "color": "#76b900",
+        "accessory": "goggles",
+        "aliases": [
+          "nemotron ultra",
+          "nemotron 3 ultra",
+          "nemotron 550b",
+          "nemotron"
+        ],
+        "good": "bozze di codice veloci da far rivedere"
+      },
+      {
+        "id": "nemotron-vl",
+        "name": "Nemotron 3.5 Super VL",
+        "role": "Apprendista osservatore",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+        "tier": "apprendista",
+        "autonomous": true,
+        "vision": true,
+        "autonomousFor": "bozze, riassunti e descrizioni di immagini, sempre revisionati",
+        "maxInputTokens": 100000,
+        "maxOutputTokens": 8000,
+        "color": "#4f8a10",
+        "accessory": "cap",
+        "aliases": [
+          "nemotron vl",
+          "nemotron 3.5",
+          "nemotron super",
+          "nemotron super vl"
+        ],
+        "good": "velocissimo, legge immagini e file lunghi"
       }
-    ]
+    ],
+    "apprentices": {
+      "name": "Bottega degli apprendisti",
+      "icon": "🔧",
+      "description": "I due Nemotron di NVIDIA (gratis su OpenRouter): deboli nei test indipendenti ma velocissimi. Gli agenti possono dargli di loro iniziativa compiti minori, come bozze di codice ben specificate, test, conversioni o riassunti. Il risultato lo rivede sempre un modello più forte prima di usarlo."
+    }
   },
   "islands": [
     {

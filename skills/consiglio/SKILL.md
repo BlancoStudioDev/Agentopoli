@@ -1,6 +1,6 @@
 ---
 name: consiglio
-description: Convoca il Consiglio di Agentopoli per una revisione a più modelli con gerarchia. Il Gran Consiglio (Claude Opus presidente, Gemini 4 Hydrogen, DeepSeek V4.1 Flash) rivede e vota; i consigli minori di modelli gratuiti (Commissione Qwen, Commissione Cadetti, Commissione Lampo) fanno solo segnalazioni. Usala quando Tommaso dice "usa il consiglio", "chiedi al consiglio", "gran consiglio", "consiglio minore", "commissione Qwen/Cadetti/Lampo", "fai revisionare dal consiglio" o simili, per codice, diff, branch, PR, documenti o decisioni.
+description: Convoca il Consiglio di Agentopoli per una revisione a più modelli con gerarchia. Il Gran Consiglio (Claude Opus presidente, Gemini 4 Hydrogen, DeepSeek V4.1 Flash) rivede e vota; i consigli minori di modelli gratuiti (Commissione Qwen, Commissione Cadetti, Commissione Lampo) fanno solo segnalazioni. Gli apprendisti Nemotron non fanno parte del consiglio. Usala quando Tommaso dice "usa il consiglio", "chiedi al consiglio", "gran consiglio", "consiglio minore", "commissione Qwen/Cadetti/Lampo", "fai revisionare dal consiglio" o simili, per codice, diff, branch, PR, documenti o decisioni.
 ---
 
 # Il Consiglio di Agentopoli
@@ -15,7 +15,7 @@ La composizione vera sta in `~/code/agentopoli/config/world.json` (sul Mac `~/.a
 |---|---|---|---|
 | 👑 **Gran Consiglio** | Opus (tu, presidente), Gemini 4 Hydrogen, DeepSeek V4.1 Flash | revisione completa con gli strumenti | **sì** |
 | 🧪 Commissione Qwen | Qwen 3.8 Max (relatore), Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B | revisione con gli strumenti (OpenCode) | no |
-| 🎓 Commissione Cadetti | Qwen 3.7 Plus (relatore), Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8 Flash Lite | legge solo il fascicolo (consulto, fino a ~60.000 token) | no |
+| 🎓 Commissione Cadetti | Qwen 3.7 Plus (relatore), Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8 Flash Lite, ERNIE 5.5 Flash | legge solo il fascicolo (consulto, fino a ~60.000 token) | no |
 | ⚡ Commissione Lampo | Qwen 3.8 27B (relatore), GPT-OSS 120B, GPT-OSS 20B | legge solo un fascicolo corto (consulto Groq, sotto ~5000 token) | no |
 
 Regole:
@@ -53,7 +53,7 @@ Se DeepSeek di OpenCode non risponde (quota, errore), rilancia lo stesso compito
 
     python3 ~/code/agentopoli/server/consulto.py --chi <id> --titolo "Consiglio · <Nome membro> · <tema>" --file <fascicolo>
 
-- Cadetti: `qwen-plus`, `qwen-flash`, `qwen36-27b`, `qwen-vl`, `sensenova`. Il fascicolo può contenere tutto il diff, fino a circa 60.000 token.
+- Cadetti: `qwen-plus`, `qwen-flash`, `qwen36-27b`, `qwen-vl`, `sensenova`, `ernie`. Il fascicolo può contenere tutto il diff, fino a circa 60.000 token.
 - Lampo: `qwen-27b`, `gpt-oss`, `gpt-oss-20b`. Il fascicolo deve stare sotto circa 5000 token, sennò lo script esce con codice 3. Mettici le parti più delicate e scrivi nel verdetto che hanno visto un estratto.
 - Il titolo con il prefisso `Consiglio` fa sedere l'astronauta al suo banco su https://agenti.blancostudio.dev.
 

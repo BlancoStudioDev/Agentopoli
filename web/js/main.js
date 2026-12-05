@@ -244,7 +244,8 @@ function spawnResidents() {
       hair: HAIR[h % HAIR.length], skin: SKIN[(h >> 3) % SKIN.length],
     }));
     p.crew = m;
-    p.bench = m.autonomous ? null : station?.bench?.find((b) => b.crew === m.id) || null;
+    // panchina per chi è su chiamata, scrivania della bottega per gli apprendisti; Qwen 3.8 Max gira libero
+    p.bench = station?.bench?.find((b) => b.crew === m.id) || null;
     if (p.bench) { p.sitAt(p.bench); p.onBench = true; } else if (station) p.group.position.copy(station.doorW);
     p.pause = Math.random() * 8;
     app.crew.set(m.id, p);
@@ -438,8 +439,8 @@ function route(from, dest) {
 function pathFrom(p, dest) {
   if (p.onBench && p.bench) {
     p.onBench = false;
-    const [front, edge] = p.bench.exitW;
-    return [front, edge, ...route(edge.clone(), dest)];
+    const ex = p.bench.exitW;
+    return [...ex, ...route(ex[ex.length - 1].clone(), dest)];
   }
   return route(p.position.clone(), dest);
 }
@@ -447,8 +448,8 @@ function pathFrom(p, dest) {
 function toBench(p) {
   const b = p.bench;
   if (!b) return;
-  const [front, edge] = b.exitW;
-  p.walkTo([...route(p.position.clone(), { point: edge }), front, b.world], () => {
+  const ex = b.exitW;
+  p.walkTo([...route(p.position.clone(), { point: ex[ex.length - 1] }), ...ex.slice(0, -1).reverse(), b.world], () => {
     if (!isFree(p)) return;
     p.sitAt(b);
     p.onBench = true;
@@ -525,17 +526,25 @@ function sync(state) {
       if (!ACTIVE.has(t.state) && !app.first) continue; // già finito: niente omino, solo in lista
       if (!ACTIVE.has(t.state)) continue;
       const person = personFor(t, place);
-      const slot = freeSlot(place, t);
+      const atDesk = person.bench?.workshop && place.kind !== 'council';
+      const slot = atDesk ? person.bench : freeSlot(place, t);
       a = { person, place, slot, helpers: [], task: t, phase: 'going' };
       app.actors.set(t.id, a);
       person.task = t;
       person.hurry = true;
-      const called = person.kind === 'crew' && place.kind !== 'council';
-      person.walkTo(pathFrom(person, { place, slot }), () => {
+      const called = person.kind === 'crew' && place.kind !== 'council' && !atDesk;
+      if (atDesk && person.onBench) {
         a.phase = 'working';
         person.hurry = false;
         person.sitAt(slot);
-      });
+      } else {
+        person.walkTo(pathFrom(person, { place, slot }), () => {
+          a.phase = 'working';
+          person.hurry = false;
+          person.sitAt(slot);
+          if (atDesk) person.onBench = true;
+        });
+      }
       if (!app.first) toast(`${called ? '📟' : '🏃'} ${esc(person.name)} ${called ? 'è stato chiamato' : 'va al lavoro'}${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
     }
     a.task = t;
@@ -604,7 +613,7 @@ function release(id, a) {
     const pts = a.place.kind === 'lab' ? [...labDown(a.place, p.position), a.place.bridgeOut] : route(p.position.clone(), { point: exit });
     p.walkTo(pts, () => { poof(p.position); app.people.delete(p.id); p.dispose(); if (app.selected?.id === p.id) select(null); });
   } else if (p.kind === 'crew' && p.bench) {
-    toBench(p);
+    if (p.onBench) { p.sitAt(p.bench); p.anim = 'idle'; } else toBench(p);
   } else {
     p.walkTo(route(p.position.clone(), { point: wanderPoint(p) }), () => { p.pause = 2 + Math.random() * 3; });
   }
@@ -698,7 +707,8 @@ function idleCrew(p, dt) {
   if (p.pause <= 0) {
     p.pause = 7 + Math.random() * 12;
     const r = Math.random();
-    p.say(r < 0.3 ? (app.far ? '📟' : '📟 su chiamata') : r < 0.45 ? '💤' : r < 0.55 ? '📖' : '', 'dim');
+    if (p.bench.workshop) p.say(r < 0.3 ? (app.far ? '🔧' : '🔧 pronto per una bozza') : r < 0.45 ? '☕' : '', 'dim');
+    else p.say(r < 0.3 ? (app.far ? '📟' : '📟 su chiamata') : r < 0.45 ? '💤' : r < 0.55 ? '📖' : '', 'dim');
   }
 }
 
@@ -853,7 +863,7 @@ function renderInspector() {
         html += `<h4>${esc(cr.icon || '📟')} ${esc(cr.name)}</h4><ul class="members">${(cr.members || []).map((m) => {
           const pp = app.crew.get(m.id);
           const busy = pp && !isFree(pp);
-          const st = busy ? 'al lavoro' : m.autonomous ? 'libero, lavora anche di sua iniziativa' : 'in panchina';
+          const st = busy ? 'al lavoro' : m.tier === 'apprendista' ? 'in bottega, per bozze riviste da altri' : m.autonomous ? 'libero, lavora anche di sua iniziativa' : 'in panchina';
           return `<li><span class="sw" style="width:12px;height:12px;border-radius:4px;background:${esc(m.color)}"></span><span><strong>${esc(m.name)}</strong><br><span class="dim">${esc(m.role)} · ${st}</span></span></li>`;
         }).join('')}</ul>`;
         html += `<div class="howto">Quelli in panchina non lavorano mai di loro iniziativa: si chiamano per nome, <strong>«usa un subagente di Qwen 3.7 Max per…»</strong>, e fanno il ruolo che gli dai tu. Da soli si muovono solo per il Consiglio. Qwen 3.8 Max invece, come DeepSeek, può ricevere compiti di programmazione dagli agenti anche senza che tu lo chieda.</div>`;
@@ -883,6 +893,8 @@ function renderInspector() {
         <dt>Da quanto</dt><dd>${ago(t.startedAt)}</dd>
         ${t.helpers?.length ? `<dt>Aiutanti</dt><dd>${t.helpers.length}</dd>` : ''}
       </dl>`;
+    } else if (p.crew?.tier === 'apprendista') {
+      html += `<p>🔧 Nella Bottega degli apprendisti. Gli agenti possono dargli di loro iniziativa compiti minori (${esc(p.crew.autonomousFor || 'bozze')}); quello che scrive lo rivede sempre un modello più forte.</p>`;
     } else if (p.crew?.autonomous) {
       html += `<p>Gira per la stazione. Gli agenti possono dargli compiti di ${esc(p.crew.autonomousFor || 'lavoro')} anche di loro iniziativa, come a DeepSeek.</p>`;
     } else if (p.crew) {
