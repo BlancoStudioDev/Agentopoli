@@ -89,6 +89,10 @@ h1, h2, p { margin: 0; }
 .inspector code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: rgba(125, 138, 161, .16); padding: 1px 5px; border-radius: 6px; }
 .inspector .members { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
 .inspector .members li { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.inspector h4 { margin: 12px 0 2px; font-size: 13px; font-weight: 800; }
+.inspector .dim { color: var(--ink-3); font-weight: 500; }
+.inspector .members li { align-items: flex-start; }
+.inspector .members li .sw { flex: none; margin-top: 3px; }
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--paper-2); }
 .badge.working { background: #e5f4e9; color: #23683a; }
 .badge.waiting { background: #fff0dc; color: #9a5512; }

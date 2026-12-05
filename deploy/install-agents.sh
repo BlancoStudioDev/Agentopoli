@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installa gli agenti specializzati di Agentopoli e la skill del Consiglio
+# Installa gli agenti specializzati di Agentopoli e le skill (consiglio, equipaggio)
 # per Claude Code (~/.claude) e OpenCode (~/.config/opencode). Idempotente.
 #   bash deploy/install-agents.sh            installa / aggiorna
 #   bash deploy/install-agents.sh --prova    mostra cosa farebbe
@@ -9,10 +9,10 @@ PROVA=0; [ "${1:-}" = "--prova" ] && PROVA=1
 CLAUDE_AGENTS="$HOME/.claude/agents"
 CLAUDE_SKILLS="$HOME/.claude/skills"
 OC_AGENTS="$HOME/.config/opencode/agent"
-OC_MODEL="opencode/deepseek-v4.1-flash-free"   # su OpenCode solo questo modello (scelta di Tommaso)
+OC_MODEL="opencode/deepseek-v4.1-flash-free"   # gli agenti degli uffici su OpenCode usano solo questo modello (scelta di Tommaso)
 
 run() { if [ "$PROVA" = 1 ]; then echo "[prova] $*"; else "$@"; fi; }
-run mkdir -p "$CLAUDE_AGENTS" "$CLAUDE_SKILLS/consiglio"
+run mkdir -p "$CLAUDE_AGENTS" "$CLAUDE_SKILLS"
 [ -d "$HOME/.config/opencode" ] && run mkdir -p "$OC_AGENTS"
 
 for f in "$ROOT"/agents/prompts/*.md; do
@@ -31,6 +31,13 @@ for f in "$ROOT"/agents/prompts/*.md; do
   fi
 done
 
-run cp "$ROOT/skills/consiglio/SKILL.md" "$CLAUDE_SKILLS/consiglio/SKILL.md"
+SKILLS=""
+for d in "$ROOT"/skills/*/; do
+  name="$(basename "$d")"
+  [ -f "$d/SKILL.md" ] || continue
+  run mkdir -p "$CLAUDE_SKILLS/$name"
+  run cp "$d/SKILL.md" "$CLAUDE_SKILLS/$name/SKILL.md"
+  SKILLS="$SKILLS $name"
+done
 echo "Agenti installati: $(ls "$ROOT"/agents/prompts/*.md | xargs -n1 basename | sed 's/\.md$//' | tr '\n' ' ')"
-echo "Skill: consiglio"
+echo "Skill:$SKILLS"

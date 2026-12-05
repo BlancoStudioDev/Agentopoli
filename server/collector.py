@@ -242,6 +242,72 @@ def collect(db: Path, env: str = "server", now: datetime | None = None) -> dict:
     return {"env": env, "host": socket.gethostname(), "collectedAt": _iso(now), "tasks": tasks, "today": today_rows}
 
 
+SPOOL_KEEP_HOURS = 48        # i file dei consulti più vecchi vengono cancellati
+SPOOL_MAX_RUN_MINUTES = 20   # un consulto "in corso" da più di così è considerato fallito
+
+
+def _parse_iso(s: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")) if s else None
+    except ValueError:
+        return None
+
+
+def _alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def collect_spool(spool: Path, env: str = "server", now: datetime | None = None) -> tuple[list, list]:
+    """Consulti diretti via OmniRoute scritti da server/consulto.py: un file JSON per consulto.
+
+    Restituisce (tasks, today) nello stesso formato di collect()."""
+    now = now or datetime.now(timezone.utc)
+    tasks: list = []
+    today: list = []
+    if not spool.is_dir():
+        return tasks, today
+    try:
+        from zoneinfo import ZoneInfo
+        local = now.astimezone(ZoneInfo("Europe/Rome"))
+    except Exception:  # noqa: BLE001
+        local = now
+    day_start = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    for f in sorted(spool.glob("*.json"))[-200:]:
+        try:
+            if time.time() - f.stat().st_mtime > SPOOL_KEEP_HOURS * 3600:
+                f.unlink(missing_ok=True)
+                continue
+            j = _j(f.read_text())
+        except OSError:
+            continue
+        started = _parse_iso(j.get("startedAt"))
+        if not started or not j.get("id"):
+            continue
+        ended = _parse_iso(j.get("endedAt"))
+        state = j.get("state") if j.get("state") in ("working", "done", "failed") else "failed"
+        if state == "working" and (not _alive(j.get("pid")) or now - started > timedelta(minutes=SPOOL_MAX_RUN_MINUTES)):
+            state, ended = "failed", ended or now
+        tid = f"{env}:consulto-{str(j['id'])[:40]}"
+        title = _short(j.get("title") or "Consulto", 90)
+        if started >= day_start:
+            today.append({"title": title, "project": "", "provider": "omniroute",
+                          "status": {"working": "running", "done": "completed"}.get(state, "failed"), "thread": tid})
+        if state != "working" and (not ended or ended < now - timedelta(minutes=RECENT_MINUTES)):
+            continue
+        tasks.append({
+            "id": tid, "env": env, "via": "agent", "provider": "omniroute", "model": _short(j.get("model"), 80),
+            "project": "", "title": title, "firstText": "", "state": state,
+            "activity": {"kind": "think" if state == "working" else "write", "text": ""},
+            "helpers": [], "parentId": None, "startedAt": _iso(started), "endedAt": _iso(ended) if ended else None,
+            "runOrdinal": 1,
+        })
+    return tasks, today
+
+
 def push_loop(url: str, token: str, db: Path, env: str, interval: float) -> None:
     endpoint = url.rstrip("/") + "/api/ingest"
     last_err = None

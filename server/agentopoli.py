@@ -47,6 +47,7 @@ CONFIG_PATH = ROOT / "config" / "world.json"
 AUTH_PATH = DATA / "auth.json"
 SESSIONS_PATH = DATA / "sessions.json"
 TOKENS_PATH = DATA / "tokens.json"
+SPOOL_PATH = DATA / "consulti"      # consulti diretti via OmniRoute (server/consulto.py)
 
 SESSION_DAYS = 30
 POLL_SECONDS = 2.0
@@ -83,6 +84,12 @@ def norm(s: str) -> str:
 
 def load_config() -> dict:
     return json.loads(CONFIG_PATH.read_text())
+
+
+def model_key(model: str) -> str:
+    """Stesso modello visto da T3 (omniroute/xkiro/...) e da OmniRoute (xkiro/...)."""
+    m = (model or "").strip().lower()
+    return m[len("omniroute/"):] if m.startswith("omniroute/") else m
 
 
 # ───────────────────────── auth ─────────────────────────
@@ -194,8 +201,24 @@ class Classifier:
         self.kw = {o["id"]: [norm(k) for k in o.get("keywords", [])] for o in cfg["offices"]}
         self.projects = {norm(k): v for k, v in cfg.get("projects", {}).items()}
         self.providers = cfg.get("providers", {})
-        self.council_prefix = norm(cfg["council"].get("titlePrefix", "Consiglio"))
-        self.members = cfg["council"]["members"]
+        council = cfg["council"]
+        self.council_prefix = norm(council.get("titlePrefix", "Consiglio"))
+        self.members = council["members"]                       # Gran Consiglio
+        self.crew = {m["id"]: m for m in (cfg.get("crew") or {}).get("members", [])}
+        # seggi: Gran Consiglio + membri dei consigli minori
+        self.seats = {m["id"] for m in self.members}
+        for ch in council.get("minor", []):
+            self.seats.update(i for i in ch.get("members", []) if i in self.crew)
+        self.reserve_of = {m["reserve"]: m["id"] for m in self.members if m.get("reserve")}
+        self.by_model: dict[str, str] = {}
+        names = []
+        for m in [*self.members, *self.crew.values()]:
+            if m.get("model"):
+                self.by_model.setdefault(model_key(m["model"]), m["id"])
+            for n in [m.get("name", ""), *m.get("aliases", [])]:
+                if n and len(n) >= 4:
+                    names.append((norm(n), m["id"]))
+        self.names = sorted(names, key=lambda x: -len(x[0]))
         self._cache: dict = {}
 
     def _score(self, text: str, weight: int, scores: dict) -> None:
@@ -231,16 +254,31 @@ class Classifier:
         best = max(scores.items(), key=lambda kv: kv[1])
         return best[0] if best[1] >= 2 else None
 
+    def _who_in_title(self, title: str) -> str | None:
+        t = norm(title)
+        return next((mid for n, mid in self.names if n in t), None)
+
     def place(self, task: dict) -> dict:
         title, first, project = task.get("title", ""), task.get("firstText", ""), task.get("project", "")
         spec = self.specialty(title, first, project)
         prov = task.get("provider") or ""
         island = (self.providers.get(prov) or {}).get("island", "claude")
+        # chi è: dal modello (sicuro), altrimenti nessuno
+        who = self.by_model.get(model_key(task.get("model", "")))
+        crew = who if who in self.crew else None
         if norm(title).startswith(self.council_prefix):
-            seat = next((m["id"] for m in self.members if m["provider"].split("_")[0] == prov.split("_")[0]), None)
-            return {"place": "consiglio", "seat": seat, "specialty": spec}
+            # seggio: il suo, oppure quello per cui fa da riserva, oppure dal nome nel titolo, oppure dal provider
+            seat = who if who in self.seats else self.reserve_of.get(who)
+            if not seat:
+                named = self._who_in_title(title)
+                seat = named if named in self.seats else self.reserve_of.get(named)
+            if not seat:
+                seat = next((m["id"] for m in self.members if m["provider"].split("_")[0] == prov.split("_")[0]), None)
+            if not crew and seat in self.crew:
+                crew = seat
+            return {"place": "consiglio", "seat": seat, "crew": crew, "specialty": spec}
         if island != "claude":
-            return {"place": island, "specialty": spec}
+            return {"place": island, "specialty": spec, "crew": crew}
         return {"place": spec or "coworking", "specialty": spec}
 
 
@@ -280,10 +318,19 @@ class World:
 
     def poll_local(self):
         try:
-            self.local = collector.collect(collector.default_db(), env="server")
+            self._t3 = collector.collect(collector.default_db(), env="server")
             self.local_err = None
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 — si tiene l'ultima lettura buona
             self.local_err = f"{type(e).__name__}: {e}"
+        local = dict(getattr(self, "_t3", None) or {"tasks": [], "today": []})
+        # consulti diretti via OmniRoute (Commissione Lampo e simili): non sono thread di T3
+        try:
+            st, td = collector.collect_spool(SPOOL_PATH, env="server")
+            local["tasks"] = local.get("tasks", []) + st
+            local["today"] = local.get("today", []) + td
+        except Exception as e:  # noqa: BLE001
+            print("consulti illeggibili:", type(e).__name__, e, file=sys.stderr, flush=True)
+        self.local = local
 
     def rebuild(self):
         self.reload_config_if_changed()
@@ -345,7 +392,7 @@ class World:
 
     @staticmethod
     def _redact(t: dict) -> dict:
-        keep = ("id", "env", "device", "via", "provider", "model", "state", "place", "seat", "specialty",
+        keep = ("id", "env", "device", "via", "provider", "model", "state", "place", "seat", "crew", "specialty",
                 "parentId", "startedAt", "endedAt")
         r = {k: t.get(k) for k in keep}
         # id anonimo ma stabile (non rivela l'id del thread)

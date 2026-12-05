@@ -17,7 +17,8 @@ const app = {
   actors: new Map(),   // taskId -> { person, place, slot, helpers, task, phase, until }
   people: new Map(),   // personId -> Person
   residents: new Map(),// placeId -> Person (residente fisso)
-  members: new Map(),  // memberId -> Person
+  members: new Map(),  // memberId -> Person (Gran Consiglio)
+  crew: new Map(),     // crewId -> Person (equipaggio su chiamata, siede anche nei consigli minori)
   selected: null,      // {type:'place'|'person', id}
   first: true,
 };
@@ -232,7 +233,26 @@ function spawnResidents() {
     app.members.set(m.id, p);
     if (homeId !== 'consiglio') app.residents.set(homeId, p);
   }
+
+  // equipaggio su chiamata: aspetta sulle panchine della sua stazione, non gironzola
+  const station = app.places.get(app.cfg.crew?.station);
+  for (const m of app.cfg.crew?.members || []) {
+    const h = hashStr(m.id);
+    const p = addPerson(new Person({
+      id: `crew-${m.id}`, name: m.name, role: m.role, home: station?.id || 'opencode', kind: 'crew',
+      shirt: m.color, accent: m.color, accessory: m.accessory, coat: true,
+      hair: HAIR[h % HAIR.length], skin: SKIN[(h >> 3) % SKIN.length],
+    }));
+    p.crew = m;
+    p.bench = station?.bench?.find((b) => b.crew === m.id) || null;
+    if (p.bench) { p.sitAt(p.bench); p.onBench = true; } else if (station) p.group.position.copy(station.doorW);
+    p.pause = Math.random() * 8;
+    app.crew.set(m.id, p);
+  }
 }
+
+function crewOf(id) { return (app.cfg.crew?.members || []).find((m) => m.id === id) || null; }
+function chamberOf(id) { return (app.cfg.council.minor || []).find((c) => (c.members || []).includes(id)) || null; }
 
 function makeWorker(task, place) {
   const h = hashStr(task.id);
@@ -241,7 +261,10 @@ function makeWorker(task, place) {
   const prov = app.cfg.providers[task.provider] || {};
   const spec = app.cfg.offices.find((o) => o.id === task.specialty);
   let opts;
-  if (place.kind === 'lab') {
+  const cm = crewOf(task.crew);
+  if (cm) {
+    opts = { shirt: cm.color, accent: cm.color, coat: true, accessory: cm.accessory };
+  } else if (place.kind === 'lab') {
     opts = { shirt: prov.color || place.color, accent: place.color, coat: true, accessory: spec ? spec.agent.accessory : 'goggles' };
   } else if (place.kind === 'council') {
     const m = app.cfg.council.members.find((x) => x.id === task.seat);
@@ -252,7 +275,7 @@ function makeWorker(task, place) {
     opts = { shirt: prov.color || '#e0875a', accessory: spec ? spec.agent.accessory : 'cap', accent: prov.color };
   }
   const p = new Person({
-    name, role: spec ? spec.agent.role : 'Agente', kind: 'worker', ...opts,
+    name: cm ? cm.name : name, role: cm ? cm.role : spec ? spec.agent.role : 'Agente', kind: 'worker', ...opts,
     skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)],
   });
   return addPerson(p);
@@ -342,6 +365,25 @@ function labDown(lab, pos) {
   return [lab.stairsW.inside, lab.stairsW.top, lab.stairsW.bottom, lab.doorW];
 }
 
+// nel Consiglio si entra dalla porta, si gira lungo il bordo della cupola e poi si va dritti al proprio posto
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+function councilRing(pl, a0, a1) {
+  const pts = [];
+  const n = Math.max(1, Math.ceil(Math.abs(a1 - a0) / deg(15)));
+  for (let i = 0; i <= n; i++) pts.push(pl.toWorld(pl.ringLocal(a0 + ((a1 - a0) * i) / n)));
+  return pts;
+}
+function councilAngle(pl, pos) {
+  return wrapPi(Math.atan2(pos.x - pl.center.x, pos.z - pl.center.z) - pl.root.rotation.y);
+}
+function slotPts(pl, s) {
+  if (pl.kind !== 'council' || s.ang === undefined) return [s.world];
+  return [...councilRing(pl, 0, s.ang), s.world];
+}
+function councilOut(pl, from) {
+  return councilRing(pl, councilAngle(pl, from), 0);
+}
+
 // dest: { place, slot } oppure { point }
 function route(from, dest) {
   const pts = [];
@@ -359,7 +401,7 @@ function route(from, dest) {
   }
   // già davanti alla porta giusta: entra e basta
   if (!fromLab && !destLab && dest.place && dest.slot && dest.place.kind !== 'coworking' && from.distanceTo(dest.place.doorW) < 6) {
-    return [dest.place.doorW, dest.slot.world];
+    return [dest.place.doorW, ...slotPts(dest.place, dest.slot)];
   }
   let ang;
   if (fromLab) {
@@ -370,7 +412,10 @@ function route(from, dest) {
     pts.push(polar(ang, PLAZA_R - 1));
   } else {
     const inside = insidePlace(from);
-    if (inside && dest.place === inside && dest.slot) return [dest.slot.world];
+    if (inside && dest.place === inside && dest.slot) {
+      return inside.kind === 'council' ? [...councilOut(inside, from), ...slotPts(inside, dest.slot)] : [dest.slot.world];
+    }
+    if (inside?.kind === 'council') pts.push(...councilOut(inside, from));
     if (inside) { pts.push(inside.doorW); ang = inside.angle; } else ang = angleOf(from);
     if (Math.hypot(from.x, from.z) > PLAZA_R - 1 || inside) pts.push(polar(ang, PLAZA_R - 1));
   }
@@ -382,11 +427,33 @@ function route(from, dest) {
     else pts.push(dest.point);
   } else if (dest.place) {
     if (dest.place.kind !== 'coworking') pts.push(polar(destAng, PLAZA_R - 1));
-    pts.push(dest.place.doorW, dest.slot.world);
+    pts.push(dest.place.doorW, ...slotPts(dest.place, dest.slot));
   } else {
     pts.push(dest.point);
   }
   return pts;
+}
+
+// chi è seduto in panchina prima si alza e fa un passo avanti
+function pathFrom(p, dest) {
+  if (p.onBench && p.bench) {
+    p.onBench = false;
+    const [front, edge] = p.bench.exitW;
+    return [front, edge, ...route(edge.clone(), dest)];
+  }
+  return route(p.position.clone(), dest);
+}
+
+function toBench(p) {
+  const b = p.bench;
+  if (!b) return;
+  const [front, edge] = b.exitW;
+  p.walkTo([...route(p.position.clone(), { point: edge }), front, b.world], () => {
+    if (!isFree(p)) return;
+    p.sitAt(b);
+    p.onBench = true;
+    p.anim = 'idle';
+  });
 }
 
 function wanderPoint(p) {
@@ -427,10 +494,12 @@ function isFree(p) {
 }
 
 function personFor(task, place) {
+  const crew = task.crew ? app.crew.get(task.crew) : null;
+  if (crew && isFree(crew)) return crew;
   if (place.kind === 'council') {
-    const m = app.members.get(task.seat);
-    if (m && isFree(m)) return m;
-  } else {
+    const m = app.members.get(task.seat) || app.crew.get(task.seat);
+    if (m && isFree(m) && !task.crew) return m;
+  } else if (!task.crew) {
     const res = app.residents.get(place.id);
     if (res && isFree(res)) return res;
   }
@@ -461,12 +530,13 @@ function sync(state) {
       app.actors.set(t.id, a);
       person.task = t;
       person.hurry = true;
-      person.walkTo(route(person.position.clone(), { place, slot }), () => {
+      const called = person.kind === 'crew' && place.kind !== 'council';
+      person.walkTo(pathFrom(person, { place, slot }), () => {
         a.phase = 'working';
         person.hurry = false;
         person.sitAt(slot);
       });
-      if (!app.first) toast(`🏃 ${esc(person.name)} va al lavoro${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
+      if (!app.first) toast(`${called ? '📟' : '🏃'} ${esc(person.name)} ${called ? 'è stato chiamato' : 'va al lavoro'}${app.authed && t.title ? ': ' + esc(t.title) : ''}`);
     }
     a.task = t;
     a.person.task = t;
@@ -533,6 +603,8 @@ function release(id, a) {
     const exit = polar(a.place.kind === 'lab' ? a.place.angle : (a.place.kind === 'coworking' ? 0 : a.place.angle), PLAZA_R - 2);
     const pts = a.place.kind === 'lab' ? [...labDown(a.place, p.position), a.place.bridgeOut] : route(p.position.clone(), { point: exit });
     p.walkTo(pts, () => { poof(p.position); app.people.delete(p.id); p.dispose(); if (app.selected?.id === p.id) select(null); });
+  } else if (p.kind === 'crew') {
+    toBench(p);
   } else {
     p.walkTo(route(p.position.clone(), { point: wanderPoint(p) }), () => { p.pause = 2 + Math.random() * 3; });
   }
@@ -592,6 +664,7 @@ function directorTick(dt) {
     if (!isFree(p) || p.presiding) continue;
     p.setTag(esc(p.name));
     p.tagEl.classList.add('far');
+    if (p.kind === 'crew') { idleCrew(p, dt); continue; }
     if (p.mode === 'walk') { p.say(''); continue; }
     if (p.mode === 'sit') p.mode = 'stand';
     p.anim = 'idle';
@@ -616,6 +689,19 @@ function directorTick(dt) {
   }
 }
 
+// l'equipaggio su chiamata non si muove da solo: resta in panchina finché non lo chiamano
+function idleCrew(p, dt) {
+  if (p.mode === 'walk') { p.say(''); return; }
+  if (!p.onBench) { toBench(p); return; }
+  p.anim = 'idle';
+  p.pause -= dt;
+  if (p.pause <= 0) {
+    p.pause = 7 + Math.random() * 12;
+    const r = Math.random();
+    p.say(r < 0.3 ? (app.far ? '📟' : '📟 su chiamata') : r < 0.45 ? '💤' : r < 0.55 ? '📖' : '', 'dim');
+  }
+}
+
 // ───────────────────────── dati live ─────────────────────────
 
 let es = null;
@@ -634,10 +720,12 @@ function connect() {
 
 // ───────────────────────── interfaccia ─────────────────────────
 
+const modelKey = (m) => String(m || '').toLowerCase().replace(/^omniroute\//, '');
 function modelLabel(m) {
   if (!m) return '';
-  const known = { 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-fable-5-2': 'Claude Fable 5.2', 'gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'opencode/deepseek-v4.1-flash-free': 'DeepSeek V4.1 Flash' };
-  return known[m] || m.replace(/^opencode\//, '');
+  const known = { 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-fable-5-2': 'Claude Fable 5.2' };
+  for (const x of [...app.cfg.council.members, ...(app.cfg.crew?.members || [])]) if (x.model) known[modelKey(x.model)] = x.name;
+  return known[modelKey(m)] || m.replace(/^(opencode|omniroute)\//, '');
 }
 
 function ago(iso) {
@@ -748,12 +836,27 @@ function renderInspector() {
     html += `<dl><dt>Ora</dt><dd>${now.length ? `${now.length} al lavoro` : 'tranquillo'}</dd><dt>Oggi</dt><dd>${today} compiti</dd></dl>`;
     if (pl.kind === 'council') {
       const st = app.state?.council || {};
-      html += `<ul class="members">${c.members.map((m) => `<li><span class="sw" style="width:12px;height:12px;border-radius:4px;background:${esc(m.color)}"></span><strong>${esc(m.name)}</strong> · ${esc(m.seat)}</li>`).join('')}</ul>`;
-      html += `<div class="howto">${st.inSession ? '🔔 Il consiglio è <strong>in seduta</strong>.' : st.active ? 'Il consiglio è pronto.' : 'Per ora è solo da guardare.'} Quando vuoi una revisione scrivi in un thread T3 Code <strong>«usa il consiglio»</strong>: Opus convoca Gemini 4 Hydrogen e DeepSeek, raccoglie i pareri e scrive il verdetto.</div>`;
+      const sw = (col) => `<span class="sw" style="width:12px;height:12px;border-radius:4px;background:${esc(col)}"></span>`;
+      html += `<h4>👑 ${esc(c.chamberName || 'Gran Consiglio')} <span class="dim">· vota</span></h4>`;
+      html += `<ul class="members">${c.members.map((m) => `<li>${sw(m.color)}<strong>${esc(m.name)}</strong> · ${esc(m.seat)}</li>`).join('')}</ul>`;
+      for (const ch of c.minor || []) {
+        html += `<h4>${esc(ch.icon || '')} ${esc(ch.name)} <span class="dim">· segnala, non vota</span></h4>`;
+        html += `<ul class="members">${(ch.members || []).map((id) => crewOf(id)).filter(Boolean).map((m) => `<li>${sw(m.color)}<strong>${esc(m.name)}</strong>${m.id === ch.relatore ? ' · relatore' : ''}</li>`).join('')}</ul>`;
+      }
+      html += `<div class="howto">${st.inSession ? '🔔 Il consiglio è <strong>in seduta</strong>.' : st.active ? 'Il consiglio è pronto.' : 'Per ora è solo da guardare.'} Scrivi in un thread T3 Code <strong>«usa il consiglio»</strong>: i consigli minori fanno una prima lettura, Opus verifica le loro segnalazioni e il Gran Consiglio decide. Puoi chiedere anche solo <strong>«il gran consiglio»</strong> o solo <strong>«la commissione Qwen»</strong>.</div>`;
     } else if (pl.kind === 'office') {
       html += `<div class="howto">Per chiamare ${esc(c.agent.name)}: in un thread scrivi <strong>«chiedi all'agente ${esc(c.id)}…»</strong> oppure inizia il messaggio con <code>@${esc(c.id)}</code>. In Claude Code è il subagente <code>${esc(c.id)}</code>.</div>`;
     } else if (pl.kind === 'lab') {
       html += `<div class="howto">Qui lavorano i compiti delegati a ${esc(c.model || c.name)}. Il mestiere di ogni ricercatore si vede dal cappello.</div>`;
+      if (pl.bench?.length && app.cfg.crew) {
+        const cr = app.cfg.crew;
+        html += `<h4>${esc(cr.icon || '📟')} ${esc(cr.name)}</h4><ul class="members">${(cr.members || []).map((m) => {
+          const pp = app.crew.get(m.id);
+          const busy = pp && !isFree(pp);
+          return `<li><span class="sw" style="width:12px;height:12px;border-radius:4px;background:${esc(m.color)}"></span><span><strong>${esc(m.name)}</strong><br><span class="dim">${esc(m.role)} · ${busy ? 'al lavoro' : 'in panchina'}</span></span></li>`;
+        }).join('')}</ul>`;
+        html += `<div class="howto">Non lavorano mai di loro iniziativa. Si chiamano per nome: <strong>«usa un subagente di Qwen 3.8 Max per…»</strong>, e fanno il ruolo che gli dai tu. Da soli si muovono solo per il Consiglio.</div>`;
+      }
     }
     if (now.length && app.authed) html += `<p style="margin-top:10px">${now.map((t) => '• ' + esc(t.title)).join('<br>')}</p>`;
   } else {
@@ -763,6 +866,10 @@ function renderInspector() {
     const home = app.places.get(p.home);
     html += `<h3>${esc(p.name || 'Aiutante')}</h3><div class="sub">${esc(p.role || '')}${home ? ' · ' + esc(home.name) : ''}</div>`;
     if (p.member) html += `<p>${esc(p.member.role)}</p>`;
+    if (p.crew) {
+      const ch = chamberOf(p.crew.id);
+      html += `<p>Bravo in: ${esc(p.crew.good || '')}.${ch ? ` Nel Consiglio siede nella ${esc(ch.name)}.` : ''}</p>`;
+    }
     if (t) {
       const b = activityBubble(t, app.authed);
       html += `<dl>
@@ -775,6 +882,8 @@ function renderInspector() {
         <dt>Da quanto</dt><dd>${ago(t.startedAt)}</dd>
         ${t.helpers?.length ? `<dt>Aiutanti</dt><dd>${t.helpers.length}</dd>` : ''}
       </dl>`;
+    } else if (p.crew) {
+      html += `<p>📟 In panchina, su chiamata. Lavora solo se qualcuno lo chiama per nome («usa un subagente di ${esc(p.crew.name)}…») oppure quando si riunisce il Consiglio.</p>`;
     } else {
       html += `<p>Fa due passi sulla piazzola. Appena arriva un compito per ${home ? esc(home.name) : 'il suo modulo'} si mette al lavoro.</p>`;
     }
@@ -910,6 +1019,7 @@ function startDemo() {
   ing.helpers = [{ title: 'Esplora il codice', specialty: 'ingegneria' }, { title: 'Scrive i test', specialty: 'ingegneria' }];
   [...tasks.values()].find((t) => t.place === 'legale').state = 'waiting';
   let council = false;
+  const crewList = app.cfg.crew?.members || [];
   const push = () => sync({
     now: new Date().toISOString(), envs: { server: { online: true }, mac: { online: true, lastSeen: new Date().toISOString() } },
     tasks: [...tasks.values()], todayByPlace: { seo: 4, legale: 2, ingegneria: 6, ricerca: 9 }, todayTotal: 27,
@@ -931,11 +1041,23 @@ function startDemo() {
       else if (r < 0.32) mk('antigravity', 'antigravity');
       else mk(['legale', 'seo', 'ingegneria', 'informatica', 'ricerca', 'design', 'finanza', 'salute', 'coworking'][Math.floor(Math.random() * 9)], 'claudeAgent');
     }
+    // ogni tanto qualcuno chiama per nome un astronauta dell'equipaggio
+    if (tick % 9 === 5) {
+      const free = crewList.filter((m) => isFree(app.crew.get(m.id)));
+      const m = free[Math.floor(Math.random() * free.length)];
+      if (m) mk('opencode', m.provider, { crew: m.id, model: m.model, title: `${m.name} · ${titles.ricerca[Math.floor(Math.random() * 3)]}` });
+    }
     if (tick % 12 === 4) {
       council = true;
       mk('consiglio', 'claudeAgent', { seat: 'opus', title: 'Consiglio · Opus · revisione Agentopoli' });
       mk('consiglio', 'antigravity', { seat: 'gemini', title: 'Consiglio · Gemini · revisione Agentopoli' });
       mk('consiglio', 'opencode', { seat: 'deepseek', title: 'Consiglio · DeepSeek · revisione Agentopoli' });
+      for (const ch of app.cfg.council.minor || []) {
+        for (const id of ch.members || []) {
+          const m = crewOf(id);
+          if (m) mk('consiglio', m.provider, { seat: id, crew: id, model: m.model, title: `Consiglio · ${m.name} · revisione Agentopoli` });
+        }
+      }
     }
     if (tick % 12 === 10) {
       council = false;

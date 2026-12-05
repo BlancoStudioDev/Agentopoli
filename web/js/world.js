@@ -909,8 +909,51 @@ function makeCouncil(c, place) {
     seat.lookAt(0, top, 0);
     root.add(seat);
     const member = members[i - Math.floor((n - members.length) / 2)];
-    slots.push({ local: p.clone(), facing: Math.atan2(-p.x, -p.z), sit: true, desk: null, seat: member ? member.id : null });
+    slots.push({ local: p.clone(), facing: Math.atan2(-p.x, -p.z), sit: true, desk: null, seat: member ? member.id : null, chamber: 'gran', ang: Math.atan2(p.x, p.z) });
   }
+  // emiciclo dei consigli minori: banchi più bassi verso l'ingresso, rivolti alla tavola del Gran Consiglio.
+  // Prima commissione a sinistra, seconda a destra, la terza continua a sinistra dopo uno spazio.
+  const chambers = [];
+  const cursor = { '-1': 24, '1': 24 };
+  (c.minor || []).slice(0, 4).forEach((ch, k) => {
+    const side = k % 2 === 0 ? -1 : 1;
+    const ids = (ch.members || []).slice(0, 6);
+    const step = 12.5;
+    const start = cursor[side];
+    cursor[side] = start + ids.length * step + 8;
+    ids.forEach((id, i) => {
+      const a = deg(start + i * step) * side;
+      const p = new THREE.Vector3(Math.sin(a) * 6.4, top, Math.cos(a) * 6.4);
+      const stool = chair(0, true);
+      stool.position.copy(p);
+      stool.lookAt(0, top, 0);
+      root.add(stool);
+      // leggio con il suo schermo, rivolto a chi siede
+      const lec = new THREE.Group();
+      lec.add(at(box(0.8, 0.08, 0.5, mat(C.white), 0.03), 0, 0.84, 0).rotateX(deg(-12)));
+      lec.add(at(box(0.7, 0.8, 0.12, mat(C.metal), 0.03), 0, 0.4, 0.12));
+      lec.add(at(box(0.72, 0.06, 0.14, mat(ch.color || '#d4a73c')), 0, 0.62, 0.12));
+      const screenMat = new THREE.MeshBasicMaterial({ color: C.screenOff });
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.26), screenMat);
+      screen.position.set(0, 0.9, -0.02);
+      screen.rotation.set(deg(-78), Math.PI, 0, 'YXZ');
+      lec.add(screen);
+      lec.userData.screen = screen;
+      lec.userData.screenColor = new THREE.Color(ch.color || '#8fd3ff');
+      lec.position.set(Math.sin(a) * 5.7, top, Math.cos(a) * 5.7);
+      lec.lookAt(0, top, 0);
+      root.add(lec);
+      slots.push({ local: p.clone(), facing: Math.atan2(-p.x, -p.z), sit: true, desk: lec, seat: id, chamber: ch.id, ang: a });
+    });
+    const mid = deg(start + ((ids.length - 1) * step) / 2) * side;
+    const tag = label(`${esc(ch.icon || '')} ${esc(ch.name)}`, 'tag far', null);
+    tag.position.set(Math.sin(mid) * 6.7, top + 2.3, Math.cos(mid) * 6.7);
+    root.add(tag);
+    chambers.push({ id: ch.id, tag });
+  });
+  const granTag = label(`👑 ${esc(c.chamberName || 'Gran Consiglio')}`, 'tag far', null);
+  granTag.position.set(0, top + 3.8, -1.2);
+  root.add(granTag);
   const sign = label(`<span>${esc(c.icon)}</span><span class="nm">${esc(c.name)}</span><span class="n" hidden></span>`, 'sign', '#d4a73c');
   sign.position.set(0, top + 12.6, 0);
   root.add(sign);
@@ -918,15 +961,17 @@ function makeCouncil(c, place) {
   status.position.set(0, top + 11.5, 0);
   root.add(status);
   Object.assign(place, {
-    root, walls: [], slots, sign, status, crystal, holo, domeMat, ringMat,
+    root, walls: [], slots, sign, status, crystal, holo, domeMat, ringMat, chambers,
     door: new THREE.Vector3(0, 0, 11), floorY: top, windows: [], leds: [], flag,
+    // corridoio interno lungo il bordo della cupola: si gira qui invece di tagliare tra banchi e tavolo
+    ringLocal: (a) => new THREE.Vector3(Math.sin(a) * 7.6, top, Math.cos(a) * 7.6),
   });
   return root;
 }
 
 const LAB_R = 6.6;
 
-function makeLab(isl, place) {
+function makeLab(isl, place, crew = null) {
   const root = new THREE.Group();
   const isAnti = isl.id === 'antigravity';
   const { group, walls, doorZ } = makeDomeShell(LAB_R, isl.color, { squash: 0.78 });
@@ -1007,12 +1052,55 @@ function makeLab(isl, place) {
   const sub = label(esc(isl.model || ''), 'tag', null);
   sub.position.set(0, group.userData.top + 7.5, 0);
   root.add(sub);
+  const bench = crew ? makeOnCallBenches(root, crew, isl.color) : [];
   Object.assign(place, {
-    D: LAB_R * 2, root, walls, roof: null, prop, slots, sign, stairs: null, levitate: false, dome: true,
+    D: LAB_R * 2, root, walls, roof: null, prop, slots, sign, stairs: null, levitate: false, dome: true, bench,
     door: new THREE.Vector3(0, 0, doorZ), beacon: group.userData.beacon, vent: group.userData.vent,
     windows: group.userData.windows || [], leds: [],
   });
   return root;
+}
+
+// Panchine dell'equipaggio su chiamata, ai lati dell'ingresso e rivolte verso la base:
+// i modelli di OmniRoute aspettano qui finché qualcuno non li chiama per nome.
+function makeOnCallBenches(root, crew, color) {
+  const ids = (crew.members || []).map((m) => m.id);
+  const per = Math.max(4, Math.ceil(ids.length / 2));
+  const seats = [];
+  const zb = 10.3;
+  for (const side of [1, -1]) {
+    const row = side === 1 ? ids.slice(0, per) : ids.slice(per, per * 2);
+    const n = per;
+    const xs = Array.from({ length: n }, (_, i) => side * (2.45 + i * 0.86));
+    const g = new THREE.Group();
+    const cx = (xs[0] + xs[n - 1]) / 2;
+    const len = Math.abs(xs[n - 1] - xs[0]) + 0.9;
+    g.add(at(box(len, 0.1, 0.56, mat('#46516b'), 0.04), cx, 0.5, zb));
+    g.add(at(box(len, 0.5, 0.08, mat('#46516b'), 0.03), cx, 0.85, zb - 0.3));
+    g.add(at(box(len, 0.05, 0.1, mat(color)), cx, 1.12, zb - 0.3));
+    for (const x of [xs[0] - side * 0.3, cx, xs[n - 1] + side * 0.3]) g.add(at(box(0.08, 0.46, 0.46, mat(C.metalDark)), x, 0.23, zb));
+    // insegna su un paletto alla fine della panchina
+    const px = xs[n - 1] + side * 0.75;
+    g.add(at(cyl(0.04, 0.04, 1.7, mat(C.metalDark), 6), px, 0.85, zb - 0.2));
+    g.add(at(box(0.5, 0.32, 0.05, mat(color), 0.02), px, 1.72, zb - 0.2));
+    g.add(at(box(0.3, 0.12, 0.06, glow('#ffd27a', 0.8)), px, 1.72, zb - 0.17));
+    root.add(g);
+    if (side === 1) {
+      const tag = label(`${esc(crew.icon || '📟')} ${esc(crew.name || 'Su chiamata')}`, 'tag far', null);
+      tag.position.set(0, 2.6, zb + 0.2);
+      root.add(tag);
+    }
+    xs.forEach((x, i) => {
+      const id = row[i];
+      if (!id) return;
+      seats.push({
+        crew: id, local: new THREE.Vector3(x, 0, zb + 0.05), facing: 0, sit: true,
+        // per alzarsi si va avanti di un passo e poi verso la strada
+        exit: [new THREE.Vector3(x, 0, zb + 0.95), new THREE.Vector3(side * 1.0, 0, zb + 0.95)],
+      });
+    });
+  }
+  return seats;
 }
 
 // ───────────────────────── mondo ─────────────────────────
@@ -1138,7 +1226,10 @@ export function buildWorld(scene, cfg, quality) {
     place.toWorld = (v) => v.clone().applyMatrix4(root.matrixWorld);
     place.doorW = place.toWorld(place.door).setY(0);
     place.ringPt = polar(angle, RING_R);
-    for (const s of place.slots) { s.world = place.toWorld(s.local); s.facingW = s.facing + root.rotation.y; }
+    for (const s of place.slots) {
+      s.world = place.toWorld(s.local);
+      s.facingW = s.facing + root.rotation.y;
+    }
   };
 
   for (const o of cfg.offices) {
@@ -1175,7 +1266,7 @@ export function buildWorld(scene, cfg, quality) {
   for (const isl of cfg.islands.filter((i) => !i.main)) {
     const center = polar(isl.angle, isl.distance);
     const p = { id: isl.id, kind: 'lab', cfg: isl, name: isl.name, color: isl.color, icon: isl.icon };
-    scene.add(makeLab(isl, p));
+    scene.add(makeLab(isl, p, cfg.crew?.station === isl.id ? cfg.crew : null));
     const baseY = isl.id === 'antigravity' ? 0.55 : 0;
     p.root.position.copy(center);
     p.root.position.y = baseY;
@@ -1191,6 +1282,11 @@ export function buildWorld(scene, cfg, quality) {
     p.bridgeOut = p.doorW.clone();
     p.bridgeArc = () => 0;
     for (const s of p.slots) { s.world = p.toWorld(s.local); s.facingW = s.facing + p.root.rotation.y; }
+    for (const s of p.bench) {
+      s.world = p.toWorld(s.local).setY(0);
+      s.facingW = s.facing + p.root.rotation.y;
+      s.exitW = s.exit.map((v) => p.toWorld(v).setY(0));
+    }
     places.set(isl.id, p);
     if (baseY) animated.push((t) => { p.root.position.y = baseY + Math.sin(t * 1.1) * 0.08; });
     // piazzale e strada
@@ -1203,6 +1299,7 @@ export function buildWorld(scene, cfg, quality) {
       const a2 = r() * Math.PI * 2, d = isl.radius * (0.75 + r() * 0.5);
       const pos = new THREE.Vector3(center.x + Math.cos(a2) * d, 0, center.z + Math.sin(a2) * d);
       if (pos.distanceTo(center) < LAB_R + 2 || pos.distanceTo(p.doorW) < 4 || Math.abs(pos.z) < 3) continue;
+      if (p.bench.some((b) => b.world.distanceTo(pos) < 2.6)) continue;
       const kind = r();
       const obj = kind < 0.4 ? makeSolarArray(r) : kind < 0.7 ? makeCrate(r) : kind < 0.85 ? makeTank() : makeAntenna();
       obj.position.copy(pos);

@@ -363,7 +363,7 @@
     "angle": 180,
     "radius": 25,
     "active": false,
-    "description": "La cupola di vetro del consiglio di revisione: modelli diversi leggono lo stesso lavoro e votano. Si convoca dicendo «usa il consiglio».",
+    "description": "La cupola di vetro del consiglio di revisione. Alla tavola rotonda siede il Gran Consiglio (Opus presidente, Gemini, DeepSeek), l'unico che vota; sui banchi dell'emiciclo i consigli minori, modelli gratuiti più deboli che fanno segnalazioni da verificare. Si convoca dicendo «usa il consiglio».",
     "titlePrefix": "Consiglio",
     "members": [
       {
@@ -374,7 +374,8 @@
         "model": "claude-opus-5-5",
         "color": "#e0875a",
         "accessory": "crown",
-        "role": "Coordina, unisce i pareri e scrive il verdetto finale"
+        "role": "Coordina, unisce i pareri e scrive il verdetto finale",
+        "chamber": "gran"
       },
       {
         "id": "gemini",
@@ -387,7 +388,8 @@
         },
         "color": "#8a7cf0",
         "accessory": "sparkle",
-        "role": "Revisione approfondita: correttezza, sicurezza, casi limite"
+        "role": "Revisione approfondita: correttezza, sicurezza, casi limite",
+        "chamber": "gran"
       },
       {
         "id": "deepseek",
@@ -400,7 +402,335 @@
         },
         "color": "#4d7cf3",
         "accessory": "whale",
-        "role": "Seconda lettura indipendente, gratuita"
+        "role": "Seconda lettura indipendente, gratuita (riserva: DeepSeek via Token Harbor)",
+        "chamber": "gran",
+        "reserve": "deepseek-th"
+      }
+    ],
+    "chamberName": "Gran Consiglio",
+    "minor": [
+      {
+        "id": "qwen",
+        "name": "Commissione Qwen",
+        "icon": "🧪",
+        "color": "#6c5ce7",
+        "members": [
+          "qwen-max",
+          "qwen37-max",
+          "qwen-coder",
+          "qwen-397b"
+        ],
+        "relatore": "qwen-max",
+        "how": "opencode",
+        "howText": "OpenCode con OmniRoute (xKiro): leggono il materiale con gli strumenti, in sola lettura",
+        "description": "I quattro Qwen più forti: prima lettura completa con gli strumenti. Non votano: le segnalazioni valgono solo dopo la verifica del presidente."
+      },
+      {
+        "id": "cadetti",
+        "name": "Commissione Cadetti",
+        "icon": "🎓",
+        "color": "#00b894",
+        "members": [
+          "qwen-plus",
+          "qwen-flash",
+          "qwen36-27b",
+          "qwen-vl",
+          "sensenova"
+        ],
+        "relatore": "qwen-plus",
+        "how": "consulto",
+        "howText": "consulto via OmniRoute (xKiro) senza strumenti: leggono solo il fascicolo, fino a ~60.000 token",
+        "description": "Modelli più piccoli o di altre famiglie: una lettura veloce del solo fascicolo. Non votano e pesano meno."
+      },
+      {
+        "id": "lampo",
+        "name": "Commissione Lampo",
+        "icon": "⚡",
+        "color": "#f55036",
+        "members": [
+          "qwen-27b",
+          "gpt-oss",
+          "gpt-oss-20b"
+        ],
+        "relatore": "qwen-27b",
+        "how": "consulto",
+        "howText": "consulto via OmniRoute (Groq) senza strumenti: fascicolo corto, sotto ~5000 token",
+        "description": "Pareri brevi in un secondo su un fascicolo corto. Non votano."
+      }
+    ]
+  },
+  "crew": {
+    "name": "Equipaggio su chiamata",
+    "icon": "📟",
+    "station": "opencode",
+    "description": "Modelli gratuiti collegati tramite OmniRoute. Non lavorano mai di loro iniziativa: aspettano sulle panchine davanti alla Stazione OpenCode finché Tommaso non li chiama per nome («usa un subagente di Qwen 3.8 Max per…»). Si attivano da soli solo nel Consiglio, dove siedono nei consigli minori.",
+    "members": [
+      {
+        "id": "qwen-max",
+        "name": "Qwen 3.8 Max",
+        "role": "Analista di missione",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3.8-max:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#6c5ce7",
+        "accessory": "headset",
+        "aliases": [
+          "qwen 3.8 max",
+          "qwen3.8 max",
+          "qwen3.8-max",
+          "qwen max"
+        ],
+        "good": "ragionamento lungo, piani, confronti tra opzioni",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen37-max",
+        "name": "Qwen 3.7 Max",
+        "role": "Vice analista",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3.7-max:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#4b7bec",
+        "accessory": "headset",
+        "aliases": [
+          "qwen 3.7 max",
+          "qwen3.7 max",
+          "qwen3.7-max"
+        ],
+        "good": "ragionamento, più rapido del 3.8 Max",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen-coder",
+        "name": "Qwen3 Coder Plus",
+        "role": "Programmatore di bordo",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3-coder-plus:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#20a4b8",
+        "accessory": "goggles",
+        "aliases": [
+          "qwen3 coder plus",
+          "qwen coder",
+          "qwen3-coder",
+          "qwen 3 coder"
+        ],
+        "good": "codice, test, refactoring",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen-397b",
+        "name": "Qwen 3.5 397B",
+        "role": "Geologo dei dati",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3.5-397b-a17b:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#8854d0",
+        "accessory": "goggles",
+        "aliases": [
+          "qwen 3.5 397b",
+          "qwen3.5 397b",
+          "qwen 397b",
+          "qwen3.5-397b"
+        ],
+        "good": "modello aperto molto grande, buona seconda opinione",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen-plus",
+        "name": "Qwen 3.7 Plus",
+        "role": "Documentalista",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3.7-plus:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#a55eea",
+        "accessory": "beret",
+        "aliases": [
+          "qwen 3.7 plus",
+          "qwen3.7 plus",
+          "qwen3.7-plus",
+          "qwen plus"
+        ],
+        "good": "testi, riassunti, documentazione",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen-flash",
+        "name": "Qwen 3.7 Flash",
+        "role": "Staffetta",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3.7-flash:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#f2b01e",
+        "accessory": "cap",
+        "aliases": [
+          "qwen 3.7 flash",
+          "qwen3.7 flash",
+          "qwen3.7-flash",
+          "qwen flash"
+        ],
+        "good": "compiti brevi e veloci",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen36-27b",
+        "name": "Qwen 3.6 27B",
+        "role": "Cadetto",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3.6-27b:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#e17055",
+        "accessory": "cap",
+        "aliases": [
+          "qwen 3.6 27b",
+          "qwen3.6 27b",
+          "qwen3.6-27b",
+          "qwen 3.6 27 miliardi"
+        ],
+        "good": "modello piccolo e svelto che lavora anche in OpenCode",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen-vl",
+        "name": "Qwen3 VL Plus",
+        "role": "Osservatrice",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/qwen/qwen3-vl-plus:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#00b894",
+        "accessory": "goggles",
+        "aliases": [
+          "qwen3 vl plus",
+          "qwen vl",
+          "qwen3-vl",
+          "qwen visione"
+        ],
+        "good": "guardare immagini e screenshot",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "sensenova",
+        "name": "SenseNova 6.8 Flash Lite",
+        "role": "Cadetta esterna",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/xkiro/sensenova/sensenova-6.8-flash-lite",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#fd79a8",
+        "accessory": "beret",
+        "aliases": [
+          "sensenova",
+          "sense nova",
+          "sensenova 6.8"
+        ],
+        "good": "famiglia diversa dai Qwen: un punto di vista in più",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "deepseek-th",
+        "name": "DeepSeek V4.1 Flash · Token Harbor",
+        "role": "Nostromo (riserva di DeepSeek)",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/tokenharbor/deepseek-v4.1-flash:free",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#3867d6",
+        "accessory": "whale",
+        "aliases": [
+          "token harbor",
+          "deepseek token harbor",
+          "deepseek di token harbor",
+          "nostromo"
+        ],
+        "good": "lo stesso DeepSeek, da usare quando quello di OpenCode non risponde",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen-27b",
+        "name": "Qwen 3.8 27B",
+        "role": "Consulente lampo",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "groq/qwen/qwen3.8-27b",
+        "maxInputTokens": 5000,
+        "maxOutputTokens": 1500,
+        "color": "#f55036",
+        "accessory": "antenna",
+        "aliases": [
+          "qwen 3.8 27b",
+          "qwen3.8 27b",
+          "qwen3.8-27b",
+          "qwen 27b",
+          "qwen 3.8 27 miliardi",
+          "qwen 27 miliardi"
+        ],
+        "good": "pareri brevi in meno di un secondo, senza strumenti"
+      },
+      {
+        "id": "gpt-oss",
+        "name": "GPT-OSS 120B",
+        "role": "Consulente lampo",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "groq/openai/gpt-oss-120b",
+        "maxInputTokens": 5000,
+        "maxOutputTokens": 1500,
+        "color": "#10a37f",
+        "accessory": "glasses",
+        "aliases": [
+          "gpt-oss",
+          "gpt oss",
+          "gpt-oss 120b",
+          "gpt oss 120b",
+          "gpt-oss-120b"
+        ],
+        "good": "secondo parere breve da una famiglia di modelli diversa"
+      },
+      {
+        "id": "gpt-oss-20b",
+        "name": "GPT-OSS 20B",
+        "role": "Consulente lampo junior",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "groq/openai/gpt-oss-20b",
+        "color": "#55efc4",
+        "accessory": "antenna",
+        "aliases": [
+          "gpt-oss 20b",
+          "gpt oss 20b",
+          "gpt-oss-20b"
+        ],
+        "good": "pareri brevissimi in meno di un secondo",
+        "maxInputTokens": 5000,
+        "maxOutputTokens": 1200
       }
     ]
   },
@@ -425,8 +755,8 @@
       "icon": "🐋",
       "labs": 4,
       "floors": 2,
-      "model": "DeepSeek V4.1 Flash (free)",
-      "description": "La stazione di ricerca OpenCode: astronauti DeepSeek, ognuno con il suo compito e mestiere."
+      "model": "DeepSeek · Qwen · OmniRoute (gratis)",
+      "description": "La stazione di ricerca OpenCode: qui lavorano i compiti delegati a DeepSeek e ai modelli gratuiti di OmniRoute. Davanti all'ingresso aspetta l'equipaggio su chiamata."
     },
     {
       "id": "antigravity",
@@ -469,6 +799,11 @@
       "label": "Codex",
       "color": "#3a3a3a",
       "island": "claude"
+    },
+    "omniroute": {
+      "label": "OmniRoute",
+      "color": "#f55036",
+      "island": "opencode"
     }
   },
   "devices": {

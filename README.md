@@ -21,9 +21,13 @@ i titoli dei compiti sono nascosti. `?demo` mostra una simulazione con dati inve
   - 💶 Magazzino Risorse · Rag. Franco · `finanza`
   - 🩺 Infermeria & Palestra · Coach Paola · `salute`
   - ☕ Mensa della base · Claudio, per i compiti generici
-- 🏛️ **Cupola del Consiglio** (vetro geodetico): Claude Opus 5.5 presidente, Gemini 4 Hydrogen e DeepSeek V4.1 Flash.
+- 🏛️ **Cupola del Consiglio** (vetro geodetico): alla tavola rotonda il Gran Consiglio (Claude Opus 5.5
+  presidente, Gemini 4 Hydrogen, DeepSeek V4.1 Flash); sui banchi dell'emiciclo i consigli minori.
 - 🐋 **Stazione OpenCode** (con il dirigibile‑balena) e ✨ **Stazione Antigravity** (cupola sospesa),
-  lungo le strade est e ovest: lì lavorano i compiti delegati a DeepSeek e a Gemini.
+  lungo le strade est e ovest: lì lavorano i compiti delegati a DeepSeek, ai modelli di OmniRoute e a Gemini.
+- 📟 **Equipaggio su chiamata**: sulle panchine davanti alla Stazione OpenCode aspettano i modelli gratuiti
+  di OmniRoute (Qwen, SenseNova, DeepSeek di Token Harbor, Groq). Si alzano solo quando qualcuno li chiama
+  per nome o quando si riunisce il Consiglio.
 
 Uffici, colori, parole chiave, membri del consiglio e mappatura progetto → ufficio stanno in
 `config/world.json` (il server la rilegge da solo quando cambia).
@@ -46,10 +50,34 @@ subagenti di Claude Code (`~/.claude/agents/`, modello del thread) e di OpenCode
 ## Il Consiglio
 
 Skill `consiglio` (`skills/consiglio/SKILL.md`). Si attiva dicendo **«usa il consiglio»**: il
-thread corrente fa da presidente, delega la stessa revisione a Gemini 4 Hydrogen (Antigravity) e a
-DeepSeek (OpenCode) con titolo `Consiglio · <membro> · <tema>`, fa la sua revisione, verifica i
-rilievi e scrive il verdetto. Nel mondo i membri si siedono alla tavola rotonda e il cristallo si
-accende. `council.active` in `world.json` diventa `true` al primo uso vero.
+thread corrente fa da presidente e convoca tutti con titolo `Consiglio · <membro> · <tema>`.
+C'è una gerarchia:
+
+| livello | membri | come lavora | voto |
+|---|---|---|---|
+| 👑 Gran Consiglio | Opus (presidente), Gemini 4 Hydrogen, DeepSeek V4.1 Flash (riserva: Token Harbor) | `delegate_task`, con strumenti | sì |
+| 🧪 Commissione Qwen | Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B | `delegate_task` su OpenCode (xKiro) | no |
+| 🎓 Commissione Cadetti | Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8 | consulto sul solo fascicolo (≤ ~60k token) | no |
+| ⚡ Commissione Lampo | Qwen 3.8 27B, GPT-OSS 120B, GPT-OSS 20B | consulto Groq sul solo fascicolo (≤ ~5k token) | no |
+
+I consigli minori fanno solo segnalazioni: il presidente le verifica e, se serve, le rinvia al Gran
+Consiglio. Si può chiedere solo «il gran consiglio» o solo una commissione. Nel mondo il Gran Consiglio
+siede alla tavola rotonda, le commissioni ai banchi con i leggii e il cristallo si accende.
+`council.active` in `world.json` diventa `true` al primo uso vero.
+
+## Equipaggio su chiamata
+
+`crew` in `world.json`, skill `equipaggio`. Regola: questi modelli non si usano mai di propria
+iniziativa, solo quando Tommaso li nomina («usa un subagente di Qwen 3.8 Max per…»), e fanno il ruolo
+che dice lui. Quelli con `via: opencode` lavorano come subagenti OpenCode (`omniroute/...` in
+`~/.config/opencode/opencode.jsonc`). Quelli Groq (`via: consulto`) non reggono il prompt di OpenCode
+(limite di ~8000 token al minuto) e si usano con un consulto senza strumenti:
+
+    python3 server/consulto.py --chi qwen-27b --titolo "Qwen 3.8 27B · tema" --file testo.md
+    python3 server/consulto.py --elenco
+
+Il consulto scrive un file in `data/consulti/`: il server lo legge e l'astronauta lavora nel mondo
+mentre il modello risponde. La chiave di OmniRoute viene letta da `~/.config/omniroute/opencode-key`.
 
 ## Server
 
