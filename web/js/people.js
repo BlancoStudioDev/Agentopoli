@@ -213,7 +213,7 @@ export class Person {
     this.head.position.y = 0.98;
     this.torso.add(this.head);
     this.head.add(sphere(0.3, mat(skin), 18, 14));
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.315, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(hair));
+    const hairCap = this.hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.315, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(hair));
     hairCap.rotation.x = deg(-18);
     hairCap.castShadow = true;
     this.head.add(hairCap);
@@ -435,6 +435,8 @@ export class Person {
     this.tag.element.remove();
     this.bubble.element.remove();
     this.group.removeFromParent();
+    // geometrie e materiali creati solo per questo omino (le altre sono condivise in cache)
+    for (const m of [this.ring, this.hit, this.hairCap]) { m.geometry.dispose(); if (m !== this.hairCap) m.material.dispose(); }
   }
 }
 

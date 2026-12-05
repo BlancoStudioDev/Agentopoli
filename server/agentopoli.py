@@ -484,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("", "/"):
             path = "/index.html"
         p = (WEB / path.lstrip("/")).resolve()
-        if not str(p).startswith(str(WEB.resolve())) or not p.is_file() or p.name.startswith("."):
+        if not p.is_relative_to(WEB.resolve()) or not p.is_file() or any(part.startswith(".") for part in p.relative_to(WEB.resolve()).parts):
             return self.json(404, {"error": "non trovato"})
         ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",):
