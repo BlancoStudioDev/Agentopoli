@@ -1476,6 +1476,11 @@ function startDemo() {
     if (launches.length > 15) launches.shift();
     push();
   }, 45000);
+  // il primo decollo dopo pochi secondi, così nella demo lo si vede subito
+  setTimeout(() => {
+    launches.push({ id: 'l-first', repo: 'Agentopoli', branch: 'main', commits: 4, at: new Date().toISOString() });
+    push();
+  }, 9000);
   push();
   let tick = 0;
   setInterval(() => {

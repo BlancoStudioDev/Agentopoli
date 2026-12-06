@@ -355,45 +355,162 @@ function makeRadioTelescope() {
   return g;
 }
 
+// sagoma di rotazione (profilo r,y) con il materiale cartoon del mondo
+function lathe(points, material, seg = 28) {
+  const m = new THREE.Mesh(new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), seg), material);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+function ogive(r0, h, y0, steps = 12) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    pts.push([Math.max(0.001, r0 * Math.pow(1 - Math.pow(t, 1.7), 0.62)), y0 + h * t]);
+  }
+  return pts;
+}
+// aletta a freccia, estrusa e smussata
+function finMesh(material, w = 0.95, h = 1.9) {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, 0);
+  sh.lineTo(w, -0.45);
+  sh.lineTo(w, 0.35);
+  sh.lineTo(0, h);
+  sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 });
+  geo.translate(0, 0, -0.06);
+  const m = new THREE.Mesh(geo, material);
+  m.castShadow = true;
+  return m;
+}
+
 function makeRocket() {
   const g = new THREE.Group();
-  g.add(at(cyl(3.4, 3.6, 0.5, mat(C.metal), 12), 0, 0.25, 0));
-  for (let i = 0; i < 12; i++) {
-    const s = box(0.9, 0.06, 0.4, mat(i % 2 ? C.hazard : C.hazardDark));
-    const a = (i / 12) * Math.PI * 2;
-    s.position.set(Math.cos(a) * 3.1, 0.52, Math.sin(a) * 3.1);
-    s.rotation.y = -a;
+  const RED = '#e35d5b', ORANGE = C.claude;
+  // rampa: basamento a gradoni, fossa per la fiamma e anello a strisce
+  g.add(at(cyl(4.2, 4.5, 0.35, mat(C.metalDark), 32), 0, 0.17, 0));
+  g.add(at(cyl(3.5, 3.7, 0.3, mat(C.metal), 32), 0, 0.5, 0));
+  const trench = box(1.6, 0.06, 6.6, mat('#2b2f38'));
+  trench.position.set(0, 0.66, 0);
+  g.add(trench);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const s = box(1.2, 0.06, 0.32, mat(i % 2 ? C.hazard : C.hazardDark));
+    s.position.set(Math.cos(a) * 3.25, 0.67, Math.sin(a) * 3.25);
+    s.rotation.y = -a + Math.PI / 2;
     g.add(s);
   }
-  // il razzo vero e proprio è un gruppo a parte: decolla a ogni consegna, la rampa e la torre restano
+  // morsetti che tengono il razzo, si aprono al decollo
+  const clamps = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const c = new THREE.Group();
+    c.add(at(box(0.3, 1.0, 0.3, mat(C.metalDark), 0.05), 0, 0.5, 0));
+    c.add(at(box(0.5, 0.18, 0.3, mat(C.hazard), 0.03), -0.2, 0.95, 0));
+    c.position.set(Math.cos(a) * 1.55, 0.66, Math.sin(a) * 1.55);
+    c.rotation.y = -a;
+    g.add(c);
+    clamps.push(c);
+  }
+
+  // ── il razzo (decolla) ──
   const ship = new THREE.Group();
   g.add(ship);
-  ship.add(at(cyl(1.05, 1.15, 6.2, mat(C.white), 20), 0, 3.9, 0));
-  ship.add(at(cyl(1.07, 1.07, 0.5, mat('#e35d5b'), 20), 0, 5.5, 0));
-  ship.add(at(cone(1.05, 2.4, mat('#e35d5b'), 20), 0, 8.2, 0));
-  for (let i = 0; i < 3; i++) {
-    const fin = prism(1.6, 2, 0.16, mat('#e35d5b'));
-    const a = (i / 3) * Math.PI * 2;
-    fin.position.set(Math.cos(a) * 1.15, 0.9, Math.sin(a) * 1.15);
-    fin.rotation.y = -a + Math.PI / 2;
-    ship.add(fin);
+  const Y = 0.7;   // base dell'ugello
+  const white = mat(C.white), red = mat(RED), orange = mat(ORANGE), dark = mat('#3a3f4b'), steel = mat(C.metal);
+  // ugello principale svasato
+  ship.add(at(lathe([[0.78, 0], [0.7, 0.18], [0.52, 0.45], [0.42, 0.7], [0.5, 0.78]], dark), 0, Y, 0));
+  // primo stadio
+  ship.add(at(cyl(1.0, 1.0, 3.6, white, 32), 0, Y + 0.78 + 1.8, 0));
+  ship.add(at(cyl(1.02, 1.02, 0.55, orange, 32), 0, Y + 1.35, 0));
+  ship.add(at(cyl(1.02, 1.02, 0.1, dark, 32), 0, Y + 1.72, 0));
+  // anello tra gli stadi
+  ship.add(at(lathe([[1.0, 0], [1.02, 0.08], [0.94, 0.38], [0.92, 0.42]], dark), 0, Y + 4.38, 0));
+  // secondo stadio
+  ship.add(at(cyl(0.92, 0.92, 3.0, white, 32), 0, Y + 4.8 + 1.5, 0));
+  ship.add(at(cyl(0.94, 0.94, 0.12, red, 32), 0, Y + 5.2, 0));
+  ship.add(at(cyl(0.94, 0.94, 0.12, red, 32), 0, Y + 7.55, 0));
+  // oblò con la cornice
+  for (const [y, r] of [[Y + 6.0, 0.28], [Y + 6.75, 0.2]]) {
+    const w = cyl(r, r, 0.1, glow('#9fe6ff', 0.6), 18);
+    w.rotation.x = Math.PI / 2;
+    w.position.set(0, y, 0.9);
+    ship.add(w);
+    const rim = torus(r + 0.03, 0.05, steel);
+    rim.position.set(0, y, 0.93);
+    ship.add(rim);
   }
-  const port = cyl(0.36, 0.36, 0.12, glow('#9fe6ff', 0.5), 16);
-  port.rotation.x = Math.PI / 2;
-  port.position.set(0, 4.4, 1.1);
-  ship.add(port);
-  ship.add(at(torus(0.38, 0.06, mat(C.metalDark)), 0, 4.4, 1.13));
-  ship.add(at(cone(0.7, 0.6, mat(C.metalDark), 12), 0, 0.75, 0));
-  const flame = cone(0.65, 2.6, glow('#ffb347', 1.4), 12);
-  flame.rotation.x = Math.PI;
-  flame.position.y = -0.9;
+  // ogiva curva e antenna
+  ship.add(at(lathe(ogive(0.92, 2.6, 0), red), 0, Y + 7.8, 0));
+  ship.add(at(cyl(0.025, 0.025, 0.6, steel, 6), 0, Y + 10.6, 0));
+  ship.add(at(sphere(0.07, glow('#ff6b5e', 1.2), 8, 6), 0, Y + 10.92, 0));
+  // quattro alette a freccia
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;   // in diagonale, lontane dai razzi laterali
+    const f = finMesh(red);
+    f.position.set(Math.sin(a) * 0.95, Y + 0.85, Math.cos(a) * 0.95);
+    f.rotation.y = a - Math.PI / 2;
+    ship.add(f);
+  }
+  // due razzi laterali
+  for (const sx of [-1, 1]) {
+    const b = new THREE.Group();
+    b.add(at(lathe([[0.4, 0], [0.34, 0.2], [0.26, 0.42], [0.3, 0.5]], dark, 18), 0, 0, 0));
+    b.add(at(cyl(0.42, 0.42, 3.6, white, 20), 0, 0.5 + 1.8, 0));
+    b.add(at(cyl(0.44, 0.44, 0.35, orange, 20), 0, 0.95, 0));
+    b.add(at(lathe(ogive(0.42, 1.1, 0), red, 18), 0, 4.1, 0));
+    for (const y of [1.4, 3.4]) b.add(at(box(0.5, 0.1, 0.16, steel, 0.02), -sx * 0.45, y, 0));
+    b.position.set(sx * 1.45, Y + 0.1, 0);
+    ship.add(b);
+  }
+  // fiamma a strati (nascosta finché non si accende)
+  const flame = new THREE.Group();
+  const outer = cone(0.75, 3.4, glow('#ff8a3d', 1.3), 16);
+  outer.rotation.x = Math.PI;
+  outer.position.y = -1.7;
+  const inner = cone(0.42, 2.2, glow('#fff1b8', 1.8), 14);
+  inner.rotation.x = Math.PI;
+  inner.position.y = -1.1;
+  flame.add(outer, inner);
+  for (const sx of [-1, 1]) {
+    const bf = cone(0.34, 1.8, glow('#ffb347', 1.4), 12);
+    bf.rotation.x = Math.PI;
+    bf.position.set(sx * 1.45, -0.6, 0);
+    flame.add(bf);
+  }
+  flame.position.y = Y;
   flame.visible = false;
   ship.add(flame);
-  g.userData.ship = ship;
-  g.userData.flame = flame;
-  // torre di servizio
-  g.add(at(box(0.5, 9, 0.5, mat(C.metalDark), 0.04), -2.6, 4.5, 0));
-  for (const y of [3, 5.5, 7.5]) g.add(at(box(1.6, 0.15, 0.3, mat(C.hazard)), -1.8, y, 0));
+
+  // ── torre di lancio a traliccio con braccio di servizio ──
+  const tower = new THREE.Group();
+  const TW = 1.3, TH = 12.5;
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) tower.add(at(box(0.16, TH, 0.16, mat(C.metalDark)), x * TW / 2, TH / 2, z * TW / 2));
+  for (let y = 1.2; y < TH; y += 1.5) {
+    for (const [dx, dz, ry] of [[0, -1, 0], [0, 1, 0], [-1, 0, Math.PI / 2], [1, 0, Math.PI / 2]]) {
+      const brace = box(0.07, 1.95, 0.07, mat(ORANGE));
+      brace.position.set(dx * TW / 2, y + 0.75, dz * TW / 2);
+      if (ry) brace.rotation.set(0.72, 0, 0);   // lati: diagonale nel piano y-z
+      else brace.rotation.set(0, 0, 0.72);      // fronte e retro: diagonale nel piano x-y
+      tower.add(brace);
+    }
+    tower.add(at(box(TW + 0.1, 0.08, TW + 0.1, mat(C.metalDark)), 0, y, 0));
+  }
+  tower.add(at(box(TW + 0.4, 0.12, TW + 0.4, mat(C.metalDark)), 0, TH, 0));
+  const beacon = sphere(0.16, glow('#ff4d4d', 1.4), 10, 8);
+  beacon.position.set(0, TH + 0.25, 0);
+  tower.add(beacon);
+  tower.position.set(-3.3, 0.66, 0);
+  g.add(tower);
+  // braccio: ruota attorno alla torre e si allontana dal razzo prima del decollo
+  const arm = new THREE.Group();
+  arm.add(at(box(2.0, 0.22, 0.55, mat(C.metalDark), 0.04), 1.0, 0, 0));
+  arm.add(at(box(2.0, 0.06, 0.06, mat(C.hazard)), 1.0, 0.45, 0.25));
+  arm.add(at(box(0.5, 0.8, 0.7, mat(C.panel), 0.06), 2.05, 0.3, 0));
+  arm.position.set(-3.3 + TW / 2, Y + 7.0, 0);
+  g.add(arm);
+  g.userData = { ship, flame, arm, beacon, clamps };
   return g;
 }
 
@@ -1613,6 +1730,12 @@ export function buildWorld(scene, cfg, quality) {
     flight.t += dt;
     const k = flight.t, ship = rocket.userData.ship, flame = rocket.userData.flame;
     const base = new THREE.Vector3(0, 0, MAIN_R + 8);
+    const { arm, clamps } = rocket.userData;
+    arm.rotation.y = -1.3 * smooth(clamp(k / 1.2, 0, 1)) * (k < 15 ? 1 : 1 - smooth(clamp((k - 17) / 2, 0, 1)));
+    for (const c of clamps) c.rotation.z = (k < 15 ? 0.6 * smooth(clamp((k - 1) / 0.8, 0, 1)) : 0.6 * (1 - smooth(clamp((k - 17) / 2, 0, 1))));
+    if (flame.visible) {
+      flame.scale.set(1 + Math.sin(t * 47) * 0.08, 1 + Math.sin(t * 31) * 0.2 + (k > 2.2 ? 0.4 : 0), 1 + Math.cos(t * 43) * 0.08);
+    }
     if (k < 2.2) {
       ship.position.set((Math.random() - 0.5) * 0.06, 0, (Math.random() - 0.5) * 0.06);
       flame.visible = k > 1.4;
@@ -1621,7 +1744,6 @@ export function buildWorld(scene, cfg, quality) {
       const u = k - 2.2;
       ship.position.set(0, 1.6 * u * u + 0.6 * u, 0);
       flame.visible = true;
-      flame.scale.setScalar(1 + Math.sin(t * 40) * 0.15);
       if (Math.random() < dt * 20) puffs.emit(base.clone().setY(ship.position.y - 0.5), { size: 0.8, ttl: 2.2, v: new THREE.Vector3((Math.random() - 0.5) * 1.2, -1.5, (Math.random() - 0.5) * 1.2) });
     } else if (k < 15) {
       ship.visible = false;
@@ -1634,6 +1756,7 @@ export function buildWorld(scene, cfg, quality) {
       flight.t = -1;
     }
   });
+  animated.push((t) => { rocket.userData.beacon.visible = Math.sin(t * 3.2) > -0.2; });
   const launchRocket = () => {
     if (flight.t >= 0) return false;
     flight.t = reducedMotion ? 14.99 : 0;
