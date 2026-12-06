@@ -4,6 +4,7 @@ import { CSS2DRenderer } from '../vendor/addons/renderers/CSS2DRenderer.js';
 import { THREE, polar, deg, hashStr, rng, clamp, lerp, smooth, el, esc, reducedMotion } from './kit.js';
 import { buildWorld, PLAZA_R, RING_R, MAIN_R } from './world.js';
 import { Person, activityBubble, animFor, ACTIVITY } from './people.js';
+import { now, milanHour, sunElevation } from './clock.js';
 
 const $ = (s) => document.querySelector(s);
 const NAMES = ['Ada', 'Bea', 'Carlo', 'Dario', 'Elsa', 'Furio', 'Gaia', 'Ivo', 'Luca', 'Mara', 'Nina', 'Olga', 'Pino', 'Rosa', 'Teo', 'Ugo', 'Vera', 'Zeno', 'Irene', 'Sara', 'Leo', 'Marta', 'Enzo', 'Lia'];
@@ -69,6 +70,7 @@ async function boot() {
   app.renderer = renderer;
 
   spawnResidents();
+  assignBeds();
   home(false);
 
   // ── interazione ──
@@ -215,9 +217,9 @@ function focusOn(point, dist = 22) {
 
 // inquadra un edificio dal davanti (dal lato aperto), leggermente dall'alto
 function focusPlace(pl) {
-  const dist = pl.kind === 'council' ? 30 : pl.kind === 'lab' ? 28 : pl.kind === 'coworking' ? 20 : pl.kind === 'bubble' ? 17 : 19;
+  const dist = pl.kind === 'council' ? 30 : pl.kind === 'lab' ? 28 : pl.kind === 'coworking' ? 20 : pl.kind === 'bubble' ? 17 : pl.kind === 'dorm' ? 30 : 19;
   const front = pl.kind === 'coworking' ? new THREE.Vector3(0, 0, 1)
-    : pl.kind === 'bubble' ? pl.foot.clone().sub(pl.center).setY(0).normalize()
+    : pl.foot ? pl.foot.clone().sub(pl.center).setY(0).normalize()
       : pl.center.clone().setY(0).negate().normalize();
   const target = pl.center.clone().add(new THREE.Vector3(0, pl.kind === 'lab' ? 3 : 1.5, 0));
   const up = pl.kind === 'lab' ? 0.34 : 0.62;
@@ -359,7 +361,7 @@ function insidePlace(pos) {
   if (Math.hypot(pos.x, pos.z) < PLAZA_R) return null;
   for (const p of app.places.values()) {
     if (p.kind === 'lab') continue;
-    const r = p.kind === 'council' ? 10.5 : p.kind === 'coworking' ? 0 : p.kind === 'bubble' ? 5.0 : 5.2;
+    const r = p.kind === 'council' ? 10.5 : p.kind === 'coworking' ? 0 : p.kind === 'bubble' ? 5.0 : p.kind === 'dorm' ? 9.6 : 5.2;
     if (pos.distanceTo(p.center) < r) return p;
   }
   return null;
@@ -418,7 +420,7 @@ function councilAngle(pl, pos) {
   return wrapPi(Math.atan2(pos.x - pl.center.x, pos.z - pl.center.z) - pl.root.rotation.y);
 }
 function slotPts(pl, s) {
-  if (pl.kind !== 'council' || s.ang === undefined) return [s.world];
+  if (pl.kind !== 'council' || s.ang === undefined) return s.viaW ? [...s.viaW, s.world] : [s.world];   // ai letti si arriva dal corridoio
   return [...councilRing(pl, 0, s.ang), s.world];
 }
 function councilOut(pl, from) {
@@ -454,10 +456,10 @@ function route(from, dest) {
   } else {
     const inside = insidePlace(from);
     if (inside && dest.place === inside && dest.slot) {
-      return inside.kind === 'council' ? [...councilOut(inside, from), ...slotPts(inside, dest.slot)] : [dest.slot.world];
+      return inside.kind === 'council' ? [...councilOut(inside, from), ...slotPts(inside, dest.slot)] : slotPts(inside, dest.slot);
     }
     if (inside?.kind === 'council') pts.push(...councilOut(inside, from));
-    if (inside) { pts.push(inside.doorW); if (inside.kind === 'bubble') pts.push(inside.foot); ang = inside.angle; } else ang = angleOf(from);
+    if (inside) { pts.push(inside.doorW); if (inside.foot) pts.push(inside.foot); ang = inside.angle; } else ang = angleOf(from);
     if (Math.hypot(from.x, from.z) > PLAZA_R - 1 || inside) pts.push(polar(ang, PLAZA_R - 1));
   }
   const destAng = destLab ? destLab.angle : dest.place ? (dest.place.kind === 'coworking' ? 0 : dest.place.angle) : angleOf(dest.point);
@@ -468,7 +470,7 @@ function route(from, dest) {
     else pts.push(dest.point);
   } else if (dest.place) {
     if (dest.place.kind !== 'coworking') pts.push(polar(destAng, PLAZA_R - 1));
-    if (dest.place.kind === 'bubble') pts.push(dest.place.foot);   // lungo il viale fino alla bolla
+    if (dest.place.foot) pts.push(dest.place.foot);   // lungo il viale fino alla bolla o agli Alloggi
     pts.push(dest.place.doorW, ...slotPts(dest.place, dest.slot));
   } else {
     pts.push(dest.point);
@@ -478,6 +480,11 @@ function route(from, dest) {
 
 // chi è seduto in panchina prima si alza e fa un passo avanti
 function pathFrom(p, dest) {
+  if (p.inBed) {
+    if (dest.place !== app.dorm && !app.first) toast(`⏰ ${esc(p.name)} si sveglia: c'è lavoro`);
+    const ex = leaveBed(p);
+    return [...ex, ...route(ex[ex.length - 1].clone(), dest)];
+  }
   if (p.onBench && p.bench) {
     p.onBench = false;
     const ex = p.bench.exitW;
@@ -490,7 +497,9 @@ function toBench(p) {
   const b = p.bench;
   if (!b) return;
   const ex = b.exitW;
-  p.walkTo([...route(p.position.clone(), { point: ex[ex.length - 1] }), ...ex.slice(0, -1).reverse(), b.world], () => {
+  const out = leaveBed(p);
+  const from = out.length ? out[out.length - 1] : p.position;
+  p.walkTo([...out, ...route(from.clone(), { point: ex[ex.length - 1] }), ...ex.slice(0, -1).reverse(), b.world], () => {
     if (!isFree(p)) return;
     p.sitAt(b);
     p.onBench = true;
@@ -731,7 +740,7 @@ function directorTick(dt) {
     if (inSession && isFree(pres) && !pres.presiding) {
       pres.presiding = true;
       const seat = council.slots.find((s) => s.seat === 'opus');
-      if (seat) pres.walkTo(route(pres.position.clone(), { place: council, slot: seat }), () => { if (pres.presiding) { pres.sitAt(seat); pres.anim = 'chat'; } });
+      if (seat) pres.walkTo(pathFrom(pres, { place: council, slot: seat }), () => { if (pres.presiding) { pres.sitAt(seat); pres.anim = 'chat'; } });
     } else if ((!inSession || !isFree(pres)) && pres.presiding) {
       pres.presiding = false;
       if (pres.mode === 'sit') pres.mode = 'stand';
@@ -747,6 +756,7 @@ function directorTick(dt) {
     if (!isFree(p) || p.presiding) continue;
     p.setTag(esc(p.name));
     p.tagEl.classList.add('far');
+    if (p.bed && sleepTick(p)) continue;
     if (p.kind === 'crew' && p.bench) { idleCrew(p, dt); continue; }
     if (p.mode === 'walk') { p.say(''); continue; }
     if (p.mode === 'sit') p.mode = 'stand';
@@ -770,6 +780,67 @@ function directorTick(dt) {
     const active = app.state.council?.active;
     council.status.element.textContent = council.inSession ? '🔔 in seduta' : active ? 'a riposo' : 'non ancora attivo';
   }
+}
+
+// ── sonno: ognuno ha il suo letto negli Alloggi. Va a dormire alle 22:30 circa e si alza all'alba vera di Milano
+// (non prima delle 6:30); ognuno con il suo ritardo fino a 45 minuti, così non si muovono tutti insieme.
+// Se arriva un compito si sveglia e va a lavorare; finito, se è ancora notte, torna a letto.
+function assignBeds() {
+  const dorm = app.places.get('alloggi');
+  if (!dorm) return;
+  app.dorm = dorm;
+  const sleepers = [...app.people.values()].filter((p) => p.kind !== 'worker' && p.kind !== 'helper');
+  sleepers.forEach((p, i) => {
+    p.bed = dorm.slots[i] || null;   // se un giorno saranno più dei letti, gli ultimi restano svegli
+    if (!p.bed) return;
+    p.bed.owner = p;
+    // alla prima apertura di notte sono già a letto
+    if (wantsSleep(p)) {
+      if (p.onBench) p.onBench = false;
+      p.lieAt(p.bed);
+      p.inBed = true;
+    }
+  });
+}
+function wantsSleep(p) {
+  const d = new Date(now().getTime() - (hashStr(p.id) % 45) * 60000);
+  const h = milanHour(d);
+  if (h >= 22.5) return true;
+  if (h >= 12) return false;
+  return !(h >= 6.5 && sunElevation(d) > -6);   // si alza quando il cielo comincia a schiarire
+}
+function leaveBed(p) {
+  if (!p.inBed) return [];
+  p.inBed = false;
+  p.standUp();
+  const v = p.bed.viaW;
+  return [v[v.length - 1], ...v.slice(0, -1).reverse()];
+}
+function sleepTick(p) {
+  const t = performance.now();
+  if (!p.sleepAt || t > p.sleepAt) { p.sleepWant = wantsSleep(p); p.sleepAt = t + 8000 + Math.random() * 6000; }
+  const goingToBed = p.mode === 'walk' && p.bedCb && p.onArrive === p.bedCb;
+  if (p.sleepWant) {
+    if (p.inBed) { p.anim = 'sleep'; p.say('💤', 'dim'); return true; }
+    if (goingToBed) { p.say(''); return true; }
+    p.bedCb = () => { if (!isFree(p) || !p.sleepWant) return; p.lieAt(p.bed); p.inBed = true; };
+    p.say(app.far ? '🌙' : '🌙 a dormire', 'dim');
+    p.walkTo(pathFrom(p, { place: app.dorm, slot: p.bed }), p.bedCb);
+    return true;
+  }
+  if (p.inBed) {
+    // buongiorno: giù dal letto e fuori
+    p.say(app.far ? '☀️' : '☀️ buongiorno', 'dim');
+    if (p.kind === 'crew' && p.bench) { toBench(p); return true; }
+    const ex = leaveBed(p);
+    p.walkTo([...ex, ...route(ex[ex.length - 1].clone(), { point: wanderPoint(p) })], () => { p.pause = 2 + Math.random() * 3; });
+    return true;
+  }
+  if (goingToBed) {   // si è fatto giorno mentre andava a letto
+    p.walkTo(route(p.position.clone(), { point: wanderPoint(p) }), () => {});
+    return true;
+  }
+  return false;
 }
 
 // l'equipaggio su chiamata non si muove da solo: resta in panchina finché non lo chiamano
@@ -989,6 +1060,16 @@ function renderInspector() {
     html += `<h3>${esc(pl.icon)} ${esc(pl.name)}</h3>`;
     if (pl.kind === 'office') html += `<div class="sub">${esc(c.agent.name)} · ${esc(c.agent.role)}</div>`;
     if (pl.kind === 'lab') html += `<div class="sub">${esc(c.model || '')}</div>`;
+    if (pl.kind === 'dorm') {
+      const asleep = [...app.people.values()].filter((p) => p.inBed);
+      const beds = pl.slots.filter((s) => s.owner).length;
+      html += `<p>${esc(c.description)}</p><dl><dt>A letto</dt><dd>${asleep.length} su ${beds}</dd><dt>Letti</dt><dd>${pl.slots.length}</dd></dl>`;
+      if (asleep.length) html += `<p>${asleep.map((p) => '💤 ' + esc(p.name)).join('<br>')}</p>`;
+      html += `<div class="howto">Ogni astronauta ha il suo letto. Vanno a dormire verso le 22:30 e si alzano all'alba di Milano (non prima delle 6:30). Se arriva un compito chi dorme si sveglia e va a lavorare.</div>`;
+      box.innerHTML = html;
+      $('#inspector').hidden = false;
+      return;
+    }
     html += `<p>${esc(c.description || '')}</p>`;
     html += `<dl><dt>Ora</dt><dd>${now.length ? `${now.length} al lavoro` : 'tranquillo'}</dd><dt>Oggi</dt><dd>${today} compiti</dd></dl>`;
     if (pl.kind === 'council') {

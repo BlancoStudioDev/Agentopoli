@@ -5,6 +5,7 @@ import {
   THREE, polar, deg, mat, glow, box, cyl, sphere, blob, cone, torus, prism,
   at, rng, lerp, clamp, smooth, el, esc, reducedMotion, hashStr,
 } from './kit.js';
+import { now, sunElevation } from './clock.js';
 
 export const MAIN_R = 60;     // raggio della base (terreno piatto e lavorato)
 export const PLAZA_R = 11;    // piazzola di atterraggio centrale
@@ -797,6 +798,51 @@ function interiorProps(id, g) {
 
 const DOME_R = 5.6;
 
+// ── Alloggi: il dormitorio della base, un letto a capsula per ogni astronauta ──
+const DORM_R = 10;
+function makeBed(color) {
+  const g = new THREE.Group();   // testa verso -z, piedi verso +z
+  g.add(at(box(1.0, 0.3, 2.1, mat(C.metal), 0.05), 0, 0.15, 0));
+  g.add(at(box(0.88, 0.14, 1.94, mat('#eeeae2'), 0.05), 0, 0.37, 0));
+  g.add(at(box(0.92, 0.07, 1.15, mat(color), 0.03), 0, 0.47, 0.38));
+  g.add(at(box(0.6, 0.12, 0.34, mat('#ffffff'), 0.06), 0, 0.5, -0.72));
+  g.add(at(box(1.0, 0.95, 0.14, mat(color), 0.05), 0, 0.47, -1.05));
+  g.add(at(sphere(0.07, glow('#ffd27a', 0.8), 8, 6), 0.32, 0.86, -0.96));
+  return g;
+}
+function makeDorm(place, beds) {
+  const root = new THREE.Group();
+  const color = place.color;
+  const { group, walls, doorZ } = makeDomeShell(DORM_R, color);
+  root.add(group);
+  const rug = cyl(2.8, 2.8, 0.03, mat('#d9d3f0'), 32);
+  rug.position.set(0, 0.42, 0);
+  rug.castShadow = false;
+  group.add(rug);
+  // letti in cerchio lungo la parete, testa verso il muro; lo spazio davanti alla porta resta libero
+  const slots = [];
+  const a0 = deg(22), a1 = deg(338);
+  const pt = (a, r, y) => new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r);
+  for (let i = 0; i < beds; i++) {
+    const a = a0 + ((a1 - a0) * i) / (beds - 1);
+    const b = makeBed(BED_COLORS[i % BED_COLORS.length]);
+    b.position.copy(pt(a, 7.0, 0.4));
+    b.rotation.y = a + Math.PI;
+    group.add(b);
+    slots.push({ local: pt(a, 6.15, 1.02), facing: a + Math.PI, sit: false, bed: true, via: [pt(a, 4.4, 0.4), pt(a, 5.45, 0.4)] });
+  }
+  const sign = label(`<span>${esc(place.icon)}</span><span class="nm">${esc(place.name)}</span><span class="n" hidden></span>`, 'sign', color);
+  sign.position.set(0, group.userData.top + 3.4, 0);
+  root.add(sign);
+  Object.assign(place, {
+    D: DORM_R * 2, root, walls, roof: null, slots, sign, dome: true, door: new THREE.Vector3(0, 0, doorZ),
+    beacon: group.userData.beacon, vent: group.userData.vent, windows: group.userData.windows || [],
+    leds: group.userData.leds || [], prop: null,
+  });
+  return root;
+}
+const BED_COLORS = ['#5b8def', '#e0875a', '#2bb3a3', '#a55eea', '#f2a600', '#e35d8f', '#4caf50', '#7a8cff'];
+
 function makeOffice(o, place) {
   const root = new THREE.Group();
   const { group, walls, doorZ } = makeDomeShell(DOME_R, o.color);
@@ -1515,6 +1561,27 @@ export function buildWorld(scene, cfg, quality) {
     }
   }
 
+  // Alloggi, dietro al Consiglio, con la loro strada che passa tra il Consiglio e l'ufficio a 215°
+  {
+    const p = { id: 'alloggi', kind: 'dorm', name: 'Alloggi', color: '#8a7fd6', icon: '🛏️', cfg: { description: 'Il dormitorio della base: un letto a capsula per ogni astronauta.' } };
+    const root = makeDorm(p, 32);
+    scene.add(root);
+    // la strada parte dal piazzale accanto a quella del Consiglio e passa nel varco tra il Consiglio (base r 10.1)
+    // e l'ufficio a 215° (base r 6.15): il varco è largo ~3.2, la strada 2.2
+    const start = polar(184.4, PLAZA_R - 0.2), gap = new THREE.Vector3(-9.65, 0, -27.35);
+    const foot = gap.clone().addScaledVector(gap.clone().sub(start).normalize(), 14);
+    const center = polar(186, 57);
+    root.position.copy(center);
+    root.rotation.y = Math.atan2(foot.x - center.x, foot.z - center.z);
+    root.updateMatrixWorld(true);
+    Object.assign(p, { center: center.clone(), angle: 184.4, radius: 57, foot, toWorld: (v) => v.clone().applyMatrix4(root.matrixWorld) });
+    p.doorW = p.toWorld(p.door).setY(0);
+    for (const s of p.slots) { s.world = p.toWorld(s.local); s.facingW = s.facing + root.rotation.y; s.viaW = s.via.map((v) => p.toWorld(v)); }
+    addPath(start, foot, 2.2);
+    addPath(foot, p.doorW, 2.2);
+    places.set(p.id, p);
+  }
+
   // rampa di lancio a sud
   addPath(polar(0, PLAZA_R - 0.2), polar(0, MAIN_R + 2), 2.4);
   const rocket = makeRocket();
@@ -1557,7 +1624,7 @@ export function buildWorld(scene, cfg, quality) {
   lamps.push(leds);
 
   // arredi della base, lontani da cupole e strade
-  const bodies = [...places.values()].map((p) => ({ c: p.center, r: p.kind === 'council' ? 11.5 : p.kind === 'coworking' ? 8.5 : p.kind === 'lab' ? LAB_R + 5 : DOME_R + 4.5 }));
+  const bodies = [...places.values()].map((p) => ({ c: p.center, r: p.kind === 'council' ? 11.5 : p.kind === 'coworking' ? 8.5 : p.kind === 'lab' ? LAB_R + 5 : p.kind === 'dorm' ? DORM_R + 4 : DOME_R + 4.5 }));
   bodies.push({ c: polar(205, 66), r: 7 }, { c: polar(160, 76), r: 14 }, { c: new THREE.Vector3(0, 0, MAIN_R + 8), r: 6 });
   // il Quartiere dei progetti: viali e lotti restano liberi per le bolle future
   for (const av of AVENUES) pathLines.push([polar(av, PLAZA_R + 1), polar(av, LOT_R0 + LOT_STEP * 4)]);
@@ -1627,7 +1694,7 @@ export function buildWorld(scene, cfg, quality) {
   });
 
   for (const p of places.values()) {
-    const size = p.kind === 'council' ? [20, 12, 20] : p.kind === 'lab' ? [14, 9, 14] : p.kind === 'coworking' ? [14, 4, 10] : [11.5, 7, 11.5];
+    const size = p.kind === 'council' ? [20, 12, 20] : p.kind === 'lab' ? [14, 9, 14] : p.kind === 'coworking' ? [14, 4, 10] : p.kind === 'dorm' ? [20, 9, 20] : [11.5, 7, 11.5];
     const hit = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({ visible: false }));
     hit.position.y = size[1] / 2;
     hit.userData.pick = { type: 'place', id: p.id };
@@ -1646,8 +1713,8 @@ export function buildWorld(scene, cfg, quality) {
   const tmpA = new THREE.Color(), tmpB = new THREE.Color();
   function currentSky() {
     if (skyMode !== 'auto') return SKY[skyMode];
-    const h = Number(new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: 'numeric', hour12: false }).format(new Date())) +
-      new Date().getMinutes() / 60;
+    // altezza vera del sole su Milano: alba e tramonto arrivano alle ore giuste in ogni stagione
+    const e = sunElevation(now());
     const blend = (a, b, k) => {
       const o = {};
       for (const key of Object.keys(a)) {
@@ -1656,13 +1723,10 @@ export function buildWorld(scene, cfg, quality) {
       }
       return o;
     };
-    if (h < 6) return SKY.night;
-    if (h < 7.5) return blend(SKY.night, SKY.dusk, smooth((h - 6) / 1.5));
-    if (h < 9) return blend(SKY.dusk, SKY.day, smooth((h - 7.5) / 1.5));
-    if (h < 17) return SKY.day;
-    if (h < 18.5) return blend(SKY.day, SKY.dusk, smooth((h - 17) / 1.5));
-    if (h < 20) return blend(SKY.dusk, SKY.night, smooth((h - 18.5) / 1.5));
-    return SKY.night;
+    if (e <= -10) return SKY.night;                                        // notte fonda
+    if (e < -2) return blend(SKY.night, SKY.dusk, smooth((e + 10) / 8));   // crepuscolo
+    if (e < 6) return blend(SKY.dusk, SKY.day, smooth((e + 2) / 8));       // alba o tramonto
+    return SKY.day;
   }
   function applySky() {
     const s = currentSky();

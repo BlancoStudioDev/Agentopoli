@@ -40,6 +40,14 @@ Uffici, colori, parole chiave, membri del consiglio e mappatura progetto → uff
 4. altrimenti punteggio delle parole chiave (titolo ×3, primo messaggio ×1) + progetto (`projects`, +2);
 5. nessun ufficio chiaro → Coworking.
 
+## Giorno, notte e Alloggi
+
+Il cielo segue il sole vero di Milano (`web/js/clock.js`): alba, tramonto e crepuscolo arrivano alle ore giuste in ogni stagione.
+Ogni astronauta (residenti degli uffici, Claudio, Gran Consiglio, equipaggio) ha il suo letto negli **Alloggi**, la cupola dietro al Consiglio.
+Vanno a dormire verso le 22:30 e si alzano all'alba (non prima delle 6:30), ognuno sfalsato fino a 45 minuti.
+Se arriva un compito chi dorme si sveglia e va a lavorare; finito, se è ancora notte, torna a letto.
+Per provare un'altra ora: `?ora=23:30` nell'indirizzo (anche con `?demo`).
+
 ## Quartiere dei progetti
 
 Ogni progetto di T3 Code ha la sua **bolla**, costruita (con il cantiere) la prima volta che qualcuno ci

@@ -166,7 +166,7 @@ export class Person {
     this.path = [];
     this.pause = Math.random() * 2;
     this.slot = null;
-    this.mode = 'stand'; // stand | walk | sit
+    this.mode = 'stand'; // stand | walk | sit | lie
     this.t0 = Math.random() * 10;
     this.anim = 'idle';
     this.facing = 0;
@@ -339,13 +339,38 @@ export class Person {
   get position() { return this.group.position; }
 
   walkTo(points, then) {
+    this.standUp();
     this.path = points.map((p) => p.clone());
     this.onArrive = then || null;
     this.mode = 'walk';
     this.anim = 'walk';
   }
 
+  // a letto: il gruppo si sdraia sulla schiena (prima si gira verso il cuscino, poi si stende), nome e fumetto sopra la pancia
+  lieAt(slot) {
+    this.path = [];
+    this.onArrive = null;
+    this.mode = 'lie';
+    this.anim = 'sleep';
+    this.group.position.copy(slot.world);
+    this.facing = slot.facingW;
+    this.group.rotation.order = 'YXZ';
+    this.group.rotation.set(-Math.PI / 2, this.facing, 0);
+    this.tag.position.set(0, 0.75, 1.0);
+    this.bubble.position.set(0, 0.95, 1.35);
+  }
+
+  standUp() {
+    if (this.mode !== 'lie') return;
+    this.mode = 'stand';
+    this.anim = 'idle';
+    this.group.rotation.set(0, this.facing, 0);
+    this.tag.position.set(0, 2.2, 0);
+    this.bubble.position.set(0, 2.62, 0);
+  }
+
   sitAt(slot) {
+    this.standUp();
     this.mode = slot.sit ? 'sit' : 'stand';
     this.group.position.copy(slot.world);
     this.facing = slot.facingW;
@@ -486,6 +511,15 @@ export class Person {
       la.rotation.set(-0.2, 0, 0.1);
       ra.rotation.set(-2.3, 0, 0.55);
       this.head.rotation.set(-0.15, Math.sin(tt * 0.7) * 0.3 * swing, 0.1);
+      return;
+    }
+    if (a === 'sleep') {
+      // dorme: braccia lungo il corpo, respiro lento, testa un po' di lato
+      const sl = Math.sin(tt * 0.9) * 0.03 * swing;
+      this.torso.position.y = 0.48 + sl;
+      la.rotation.set(0, 0, -0.12);
+      ra.rotation.set(0, 0, 0.12);
+      this.head.rotation.set(0, 0, 0.3);
       return;
     }
     // respiro tranquillo, ogni tanto si guarda intorno
