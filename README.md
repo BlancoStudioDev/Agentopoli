@@ -128,7 +128,7 @@ Pubblicato con `sudo subdominio crea agenti --porta 8150`.
 
 Sul Mac, una volta sola:
 
-    ssh blancostudio 'cat ~/code/agentopoli/deploy/mac/install-mac.sh' | bash
+    ssh blancostudio 'cat ~/code/agentopoli/deploy/mac/install-mac.sh' > /tmp/agentopoli-install.sh && bash /tmp/agentopoli-install.sh
 
 Installa in `~/.agentopoli` il reporter (launchd `dev.blancostudio.agentopoli`, log in
 `~/.agentopoli/reporter.log`) che manda lo stato dei thread T3 Code del Mac ogni 3 s, e installa
