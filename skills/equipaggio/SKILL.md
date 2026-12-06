@@ -17,7 +17,7 @@ Sono modelli gratuiti collegati tramite OmniRoute sul server. Sono più deboli d
   - **la bozza va sempre rivista da qualcuno più forte**: usa `--revisore qwen-max` (o `deepseek-th`) e poi **controlla tu** prima di usarla. La revisione intermedia aiuta ma non basta: nella prova del 05/12/2026 Qwen 3.8 Max ha «corretto» una bozza giusta rendendola sbagliata;
   - non applicare mai una bozza senza averla letta e provata.
 - Fanno **il ruolo che dice lui**. Se non lo dice, gli dai solo il compito, senza personaggio. Se il ruolo è uno degli uffici di Agentopoli (`legale`, `seo`, `ingegneria`, `informatica`, `ricerca`, `design`, `finanza`, `salute`), metti in cima al compito il testo dell'agente preso da `~/code/agentopoli/agents/prompts/<id>.md`, senza le righe tra `---`.
-- L'unica eccezione è il **Consiglio**: lì siedono nei consigli minori e vengono convocati da soli (vedi la skill `consiglio`).
+- L'unica eccezione è il **Consiglio**: lì siedono nei consigli minori e vengono convocati da soli (vedi la skill `consiglio`). Anche i due Nemotron siedono tra i Cadetti.
 
 L'elenco vero è in `crew.members` di `~/code/agentopoli/config/world.json` (sul Mac `~/.agentopoli/config/world.json`), con nomi, alias e modelli.
 

@@ -450,7 +450,9 @@
           "qwen36-27b",
           "qwen-vl",
           "sensenova",
-          "ernie"
+          "ernie",
+          "nemotron-ultra",
+          "nemotron-vl"
         ],
         "relatore": "qwen-plus",
         "how": "consulto",
