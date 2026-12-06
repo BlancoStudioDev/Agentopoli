@@ -978,5 +978,14 @@
     ],
     "teamMin": 2,
     "description": "Ogni progetto di T3 Code ha la sua bolla, costruita la prima volta che qualcuno ci lavora. Quando due o più agenti lavorano sullo stesso progetto si trasferiscono tutti lì, come in un coworking del progetto."
+  },
+  "launchpad": {
+    "name": "Rampa delle consegne",
+    "icon": "🚀",
+    "roots": [
+      "~/code",
+      "~/services"
+    ],
+    "description": "Il razzo parte a ogni consegna: quando un progetto viene caricato su GitHub da questo server."
   }
 }

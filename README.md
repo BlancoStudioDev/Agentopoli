@@ -48,6 +48,12 @@ Vanno a dormire verso le 22:30 e si alzano all'alba (non prima delle 6:30), ognu
 Se arriva un compito chi dorme si sveglia e va a lavorare; finito, se è ancora notte, torna a letto.
 Per provare un'altra ora: `?ora=23:30` nell'indirizzo (anche con `?demo`).
 
+## Rampa delle consegne
+
+Il razzo a sud della base parte a ogni consegna: quando un progetto in `~/code` o `~/services` viene caricato su GitHub
+(o su un altro remoto) da questo server. Il server legge il reflog dei rami remoti e conta solo i push («update by push»),
+non i pull. Toccando il razzo si vedono le ultime consegne dei 7 giorni (i nomi dei progetti solo dopo l'accesso).
+
 ## Quartiere dei progetti
 
 Ogni progetto di T3 Code ha la sua **bolla**, costruita (con il cantiere) la prima volta che qualcuno ci

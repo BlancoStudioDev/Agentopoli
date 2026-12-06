@@ -365,22 +365,32 @@ function makeRocket() {
     s.rotation.y = -a;
     g.add(s);
   }
-  g.add(at(cyl(1.05, 1.15, 6.2, mat(C.white), 20), 0, 3.9, 0));
-  g.add(at(cyl(1.07, 1.07, 0.5, mat('#e35d5b'), 20), 0, 5.5, 0));
-  g.add(at(cone(1.05, 2.4, mat('#e35d5b'), 20), 0, 8.2, 0));
+  // il razzo vero e proprio è un gruppo a parte: decolla a ogni consegna, la rampa e la torre restano
+  const ship = new THREE.Group();
+  g.add(ship);
+  ship.add(at(cyl(1.05, 1.15, 6.2, mat(C.white), 20), 0, 3.9, 0));
+  ship.add(at(cyl(1.07, 1.07, 0.5, mat('#e35d5b'), 20), 0, 5.5, 0));
+  ship.add(at(cone(1.05, 2.4, mat('#e35d5b'), 20), 0, 8.2, 0));
   for (let i = 0; i < 3; i++) {
     const fin = prism(1.6, 2, 0.16, mat('#e35d5b'));
     const a = (i / 3) * Math.PI * 2;
     fin.position.set(Math.cos(a) * 1.15, 0.9, Math.sin(a) * 1.15);
     fin.rotation.y = -a + Math.PI / 2;
-    g.add(fin);
+    ship.add(fin);
   }
   const port = cyl(0.36, 0.36, 0.12, glow('#9fe6ff', 0.5), 16);
   port.rotation.x = Math.PI / 2;
   port.position.set(0, 4.4, 1.1);
-  g.add(port);
-  g.add(at(torus(0.38, 0.06, mat(C.metalDark)), 0, 4.4, 1.13));
-  g.add(at(cone(0.7, 0.6, mat(C.metalDark), 12), 0, 0.75, 0));
+  ship.add(port);
+  ship.add(at(torus(0.38, 0.06, mat(C.metalDark)), 0, 4.4, 1.13));
+  ship.add(at(cone(0.7, 0.6, mat(C.metalDark), 12), 0, 0.75, 0));
+  const flame = cone(0.65, 2.6, glow('#ffb347', 1.4), 12);
+  flame.rotation.x = Math.PI;
+  flame.position.y = -0.9;
+  flame.visible = false;
+  ship.add(flame);
+  g.userData.ship = ship;
+  g.userData.flame = flame;
   // torre di servizio
   g.add(at(box(0.5, 9, 0.5, mat(C.metalDark), 0.04), -2.6, 4.5, 0));
   for (const y of [3, 5.5, 7.5]) g.add(at(box(1.6, 0.15, 0.3, mat(C.hazard)), -1.8, y, 0));
@@ -1589,8 +1599,48 @@ export function buildWorld(scene, cfg, quality) {
   const rocket = makeRocket();
   rocket.position.set(0, 0, MAIN_R + 8);
   scene.add(rocket);
+  {
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(8, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.y = 6;
+    hit.userData.pick = { type: 'rocket' };
+    rocket.add(hit);
+    pickables.push(hit);
+  }
+  // decollo: conto alla rovescia, salita accelerata con la fiamma, poi un razzo nuovo sale dall'hangar sotto la rampa
+  const flight = { t: -1 };
   animated.push((t, dt) => {
-    if (!reducedMotion && Math.random() < dt * 1.5) {
+    if (flight.t < 0) return;
+    flight.t += dt;
+    const k = flight.t, ship = rocket.userData.ship, flame = rocket.userData.flame;
+    const base = new THREE.Vector3(0, 0, MAIN_R + 8);
+    if (k < 2.2) {
+      ship.position.set((Math.random() - 0.5) * 0.06, 0, (Math.random() - 0.5) * 0.06);
+      flame.visible = k > 1.4;
+      if (Math.random() < dt * 25) puffs.emit(base.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0.4, (Math.random() - 0.5) * 5)), { size: 0.9, ttl: 2.5, v: new THREE.Vector3((Math.random() - 0.5) * 4, 0.8, (Math.random() - 0.5) * 4) });
+    } else if (k < 10) {
+      const u = k - 2.2;
+      ship.position.set(0, 1.6 * u * u + 0.6 * u, 0);
+      flame.visible = true;
+      flame.scale.setScalar(1 + Math.sin(t * 40) * 0.15);
+      if (Math.random() < dt * 20) puffs.emit(base.clone().setY(ship.position.y - 0.5), { size: 0.8, ttl: 2.2, v: new THREE.Vector3((Math.random() - 0.5) * 1.2, -1.5, (Math.random() - 0.5) * 1.2) });
+    } else if (k < 15) {
+      ship.visible = false;
+      flame.visible = false;
+    } else if (k < 19) {
+      ship.visible = true;
+      ship.position.set(0, -9.5 + 9.5 * smooth((k - 15) / 4), 0);
+    } else {
+      ship.position.set(0, 0, 0);
+      flight.t = -1;
+    }
+  });
+  const launchRocket = () => {
+    if (flight.t >= 0) return false;
+    flight.t = reducedMotion ? 14.99 : 0;
+    return true;
+  };
+  animated.push((t, dt) => {
+    if (!reducedMotion && flight.t < 0 && Math.random() < dt * 1.5) {
       puffs.emit(new THREE.Vector3((Math.random() - 0.5) * 3, 0.6, MAIN_R + 8 + (Math.random() - 0.5) * 3), { size: 0.5, ttl: 2, v: new THREE.Vector3((Math.random() - 0.5) * 1.5, 0.6, (Math.random() - 0.5) * 1.5) });
     }
   });
@@ -1897,5 +1947,5 @@ export function buildWorld(scene, cfg, quality) {
     }
   });
 
-  return { places, pickables, tick, setSky, puffs, sparkles, getSky: () => skyMix, addBubble, renameBubble };
+  return { places, pickables, tick, setSky, puffs, sparkles, getSky: () => skyMix, addBubble, renameBubble, launchRocket, rocketPos: rocket.position.clone() };
 }

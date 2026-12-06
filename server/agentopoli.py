@@ -340,6 +340,75 @@ class City:
 
 # ───────────────────────── stato ─────────────────────────
 
+class Launchpad:
+    """Rampa delle consegne: ogni push verso GitHub (o un altro remoto) fatto da questo server fa partire il razzo.
+    I push si riconoscono dal reflog dei rami remoti ("update by push"), così un fetch o un pull non contano."""
+
+    SCAN_SECONDS = 20
+    KEEP_DAYS = 7
+
+    def __init__(self):
+        self.events: list[dict] = []
+        self._at = 0.0
+        self._counts: dict[str, int] = {}
+
+    def scan(self, cfg: dict) -> list[dict]:
+        if time.time() - self._at < self.SCAN_SECONDS:
+            return self.events
+        self._at = time.time()
+        roots = (cfg.get("launchpad") or {}).get("roots") or ["~/code"]
+        since = time.time() - self.KEEP_DAYS * 86400
+        out = []
+        for root in roots:
+            base = Path(root).expanduser()
+            if not base.is_dir():
+                continue
+            for git in base.glob("*/.git"):
+                logs = git / "logs" / "refs" / "remotes"
+                if not logs.is_dir():
+                    continue
+                for f in logs.rglob("*"):
+                    if not f.is_file() or f.name == "HEAD":
+                        continue
+                    try:
+                        lines = f.read_text(errors="replace").splitlines()[-30:]
+                    except OSError:
+                        continue
+                    for line in lines:
+                        head, _, msg = line.partition("\t")
+                        if not msg.startswith("update by push"):
+                            continue
+                        parts = head.split()
+                        try:
+                            old, new, ts = parts[0], parts[1], int(parts[-2])
+                        except (IndexError, ValueError):
+                            continue
+                        if ts < since:
+                            continue
+                        repo = git.parent.name
+                        eid = hashlib.sha256(f"{repo}:{f}:{new}:{ts}".encode()).hexdigest()[:12]
+                        out.append({"id": eid, "repo": repo, "branch": str(f.relative_to(logs)).split("/", 1)[-1], "newBranch": set(old) == {"0"}, "at": collector._iso(datetime.fromtimestamp(ts, timezone.utc)),
+                                    "commits": self._count(git.parent, old, new, eid)})
+        out.sort(key=lambda e: e["at"])
+        self.events = out[-15:]
+        return self.events
+
+    def _count(self, repo: Path, old: str, new: str, eid: str) -> int:
+        if eid in self._counts:
+            return self._counts[eid]
+        if set(old) == {"0"}:
+            return 0          # ramo nuovo: il conteggio comprenderebbe tutta la storia, si mostra «nuovo ramo»
+        rng = f"{old}..{new}"
+        try:
+            import subprocess
+            r = subprocess.run(["git", "-C", str(repo), "rev-list", "--count", rng], capture_output=True, text=True, timeout=5)
+            n = int(r.stdout.strip() or 0)
+        except Exception:  # noqa: BLE001
+            n = 0
+        self._counts[eid] = n
+        return n
+
+
 class World:
     def __init__(self):
         self.lock = threading.Lock()
@@ -348,6 +417,7 @@ class World:
         self.classifier = Classifier(self.cfg)
         self.remote: dict[str, dict] = {}   # env -> {"snap":..., "seen": epoch}
         self.city = City()
+        self.launchpad = Launchpad()
         self.sticky: dict[str, str] = {}     # task id -> bolla in cui lavora (resta lì finché il task non sparisce)
         self.local: dict = {"tasks": [], "today": []}
         self.local_err: str | None = None
@@ -460,6 +530,12 @@ class World:
             city_full = self.city.public_list(active_by_bubble, True)
             city_public = self.city.public_list(active_by_bubble, False)
 
+        try:
+            launches = list(self.launchpad.scan(self.cfg))
+        except Exception as e:  # noqa: BLE001
+            print("rampa illeggibile:", type(e).__name__, e, file=sys.stderr, flush=True)
+            launches = []
+
         stats: dict[str, int] = {}
         seen_threads = set()
         for r in today:
@@ -479,13 +555,15 @@ class World:
             "council": {"active": bool(self.cfg["council"].get("active")),
                         "inSession": any(t["place"] == "consiglio" and t["state"] in ("working", "waiting", "queued") for t in tasks)},
             "city": city_full,
+            "launches": launches,
         }
         public = dict(state)
         public["city"] = city_public
+        public["launches"] = [{"id": e["id"], "at": e["at"], "commits": e["commits"], "newBranch": e["newBranch"], "repo": None, "branch": None} for e in launches]
         public["envs"] = {k: {"online": v["online"], "lastSeen": v.get("lastSeen")} for k, v in envs.items()}
         public["tasks"] = [self._redact(t) for t in tasks]
         public["tasks"].sort(key=lambda t: t.get("startedAt") or "")
-        sig = json.dumps([state["tasks"], stats, state["council"], city_full, {k: v["online"] for k, v in envs.items()}],
+        sig = json.dumps([state["tasks"], stats, state["council"], city_full, launches, {k: v["online"] for k, v in envs.items()}],
                          sort_keys=True, default=str)
         with self.cond:
             changed = sig != getattr(self, "_sig", None)

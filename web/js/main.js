@@ -129,6 +129,7 @@ async function boot() {
     const t = clock.elapsedTime;
     idle += dt;
     if (app.fly) stepFly(dt);
+    followSelected(dt);
     controls.update();
     world.tick(dt, t, camera);
     for (const p of app.people.values()) p.update(dt, t);
@@ -181,6 +182,21 @@ function colorGap(a, b) {
 }
 
 // ───────────────────────── camera ─────────────────────────
+
+// l'astronauta selezionato resta inquadrato mentre cammina: bersaglio e camera si spostano insieme,
+// così la distanza e l'angolo scelti restano quelli (si può sempre ruotare e zoomare)
+function followSelected(dt) {
+  if (app.fly || app.selected?.type !== 'person') return;
+  const p = app.people.get(app.selected.id);
+  if (!p) return;
+  const want = p.position.clone();
+  want.y += p.mode === 'lie' ? 0.6 : 1;
+  const d = want.sub(app.controls.target);
+  if (d.lengthSq() < 1e-6) return;
+  d.multiplyScalar(Math.min(1, dt * 4));
+  app.controls.target.add(d);
+  app.camera.position.add(d);
+}
 
 function overview() {
   const aspect = innerWidth / innerHeight;
@@ -565,6 +581,34 @@ function personFor(task, place) {
   return w;
 }
 
+// ── rampa delle consegne: a ogni push su GitHub fatto dal server parte il razzo ──
+const launchQueue = [];
+function launchText(e) {
+  const what = e.newBranch ? 'nuovo ramo' : `${e.commits} commit`;
+  return app.authed && e.repo ? `${esc(e.repo)} · ${esc(what)}${e.branch && e.branch !== 'main' ? ' su ' + esc(e.branch) : ''}` : `un progetto · ${esc(what)}`;
+}
+function syncLaunches(list) {
+  app.launches = list || [];
+  if (!app.launchSeen) {   // alla prima apertura le consegne passate non fanno partire niente
+    app.launchSeen = new Set(app.launches.map((e) => e.id));
+    return;
+  }
+  for (const e of app.launches) {
+    if (app.launchSeen.has(e.id)) continue;
+    app.launchSeen.add(e.id);
+    if (Date.now() - Date.parse(e.at) < 15 * 60000) launchQueue.push(e);
+  }
+  pumpLaunch();
+}
+function pumpLaunch() {
+  if (!launchQueue.length) return;
+  if (!app.world.launchRocket()) { setTimeout(pumpLaunch, 4000); return; }
+  const e = launchQueue.shift();
+  toast(`🚀 Consegnato su GitHub: ${launchText(e)}`);
+  if (app.selected?.type === 'rocket') renderInspector();
+  if (launchQueue.length) setTimeout(pumpLaunch, 20000);
+}
+
 // la città cresce: le bolle nuove compaiono (con il cantiere se sono appena nate)
 function syncCity(list) {
   for (const b of list || []) {
@@ -598,6 +642,7 @@ function sync(state) {
   const prev = app.state;
   app.state = state;
   syncCity(state.city);
+  syncLaunches(state.launches);
   const tasks = state.tasks || [];
   const seen = new Set();
   for (const t of tasks) {
@@ -1027,6 +1072,8 @@ function select(pick, fly = false) {
     if (!p) return select(null);
     p.select(true);
     if (fly) focusOn(p.position, 16);
+  } else if (pick.type === 'rocket') {
+    if (fly) focusOn(app.world.rocketPos.clone().setY(4), 30);
   } else {
     const pl = app.places.get(pick.id);
     if (!pl) { app.selected = null; $('#inspector').hidden = true; return; }
@@ -1035,12 +1082,53 @@ function select(pick, fly = false) {
   renderInspector();
 }
 
+// in cosa è specializzato: dal modulo dove abita, dal suo posto nell'equipaggio o nel Consiglio
+function specialtyOf(p) {
+  if (p.crew) return p.crew.good ? p.crew.good.charAt(0).toUpperCase() + p.crew.good.slice(1) : p.crew.role;
+  if (p.member) return p.member.role || p.member.seat || '';
+  const home = app.places.get(p.home);
+  if (p.kind === 'worker' || p.kind === 'helper') {
+    const spec = app.places.get(p.task?.specialty);
+    return spec?.cfg?.description ? 'Aiutante per ' + spec.name : 'Aiutante generalista: dà una mano dove serve';
+  }
+  if (home?.kind === 'coworking') return 'Generalista: prende i compiti che non hanno un modulo preciso';
+  const d = home?.cfg?.description || '';
+  return (d.split(/\s+Su Marte/)[0] || d || 'Generalista').replace(/\.$/, '');
+}
+// cosa sta facendo in questo momento, in parole semplici
+function nowDoing(p) {
+  if (p.task) {
+    const a = app.actors.get(p.task.id);
+    if (a?.phase === 'going') return `Sta andando a lavorare (${placeName(p.task.place)})`;
+    if (a?.phase === 'ending') return p.task.state === 'done' ? 'Ha appena finito il compito' : 'Il compito si è fermato';
+    return { working: 'Lavora a un compito', waiting: 'Aspetta una tua risposta', queued: 'In coda, sta per cominciare' }[p.task.state] || 'Lavora';
+  }
+  if (p.presiding) return 'Presiede il Consiglio';
+  if (p.inBed) return 'Dorme negli Alloggi';
+  if (p.mode === 'walk' && p.bedCb && p.onArrive === p.bedCb) return 'Va a dormire';
+  if (p.onBench) return p.bench?.workshop ? 'Aspetta una bozza nella Bottega' : 'In panchina, su chiamata';
+  return 'Libero: fa due passi in attesa di un compito';
+}
+
 function tasksAt(id) { return (app.state?.tasks || []).filter((t) => t.place === id); }
 
 function renderInspector() {
   const pick = app.selected;
   const box = $('#inspector-body');
   let html = '';
+  if (pick.type === 'rocket') {
+    const lp = app.cfg.launchpad || {};
+    const list = [...(app.launches || [])].reverse().slice(0, 8);
+    html += `<h3>${esc(lp.icon || '🚀')} ${esc(lp.name || 'Rampa delle consegne')}</h3><div class="sub">Parte a ogni consegna su GitHub</div>`;
+    html += `<p>${esc(lp.description || '')}</p>`;
+    html += list.length
+      ? `<dl>${list.map((e) => `<dt>${ago(e.at)}</dt><dd>${launchText(e)}</dd>`).join('')}</dl>`
+      : '<p class="dim">Nessuna consegna negli ultimi 7 giorni.</p>';
+    html += `<div class="howto">Conta i push fatti da blancoserver verso GitHub (o un altro remoto), nei progetti in ~/code e ~/services. Un pull o un fetch non lo fanno partire.${app.authed ? '' : ' Accedi per vedere i nomi dei progetti.'}</div>`;
+    box.innerHTML = html;
+    $('#inspector').hidden = false;
+    return;
+  }
   if (pick.type === 'place' && app.places.get(pick.id)?.kind === 'bubble') {
     const pl = app.places.get(pick.id);
     const c = pl.cfg || {};
@@ -1107,11 +1195,8 @@ function renderInspector() {
     const t = p.task;
     const home = app.places.get(p.home);
     html += `<h3>${esc(p.name || 'Aiutante')}</h3><div class="sub">${esc(p.role || '')}${home ? ' · ' + esc(home.name) : ''}</div>`;
-    if (p.member) html += `<p>${esc(p.member.role)}</p>`;
-    if (p.crew) {
-      const ch = chamberOf(p.crew.id);
-      html += `<p>Bravo in: ${esc(p.crew.good || '')}.${ch ? ` Nel Consiglio siede nella ${esc(ch.name)}.` : ''}</p>`;
-    }
+    const ch = p.crew ? chamberOf(p.crew.id) : null;
+    html += `<dl><dt>Specialità</dt><dd>${esc(specialtyOf(p))}</dd><dt>Adesso</dt><dd>${esc(nowDoing(p))}</dd>${ch ? `<dt>Consiglio</dt><dd>${esc(ch.name)}</dd>` : ''}${p.member ? `<dt>Consiglio</dt><dd>${esc(app.cfg.council.chamberName || 'Gran Consiglio')} · ${esc(p.member.seat || '')}</dd>` : ''}</dl>`;
     if (t) {
       const b = activityBubble(t, app.authed);
       html += `<dl>
@@ -1124,6 +1209,8 @@ function renderInspector() {
         <dt>Da quanto</dt><dd>${ago(t.startedAt)}</dd>
         ${t.helpers?.length ? `<dt>Aiutanti</dt><dd>${t.helpers.length}</dd>` : ''}
       </dl>`;
+    } else if (p.inBed) {
+      html += `<p>💤 Dorme nel suo letto negli Alloggi. Se arriva un compito si sveglia e va a lavorare.</p>`;
     } else if (p.crew?.tier === 'apprendista') {
       html += `<p>🔧 Nella Bottega degli apprendisti. Gli agenti possono dargli di loro iniziativa compiti minori (${esc(p.crew.autonomousFor || 'bozze')}); quello che scrive lo rivede sempre un modello più forte.</p>`;
     } else if (p.crew?.autonomous) {
@@ -1151,6 +1238,11 @@ function toast(html) {
   setTimeout(() => t.classList.add('out'), 3400);
   setTimeout(() => t.remove(), 3700);
 }
+
+// la scheda di chi è selezionato si aggiorna mentre si muove (Adesso: va a lavorare, lavora, dorme…)
+setInterval(() => {
+  if (app.selected?.type === 'person' && !$('#inspector').hidden) renderInspector();
+}, 1500);
 
 function setLoginButton() {
   const b = $('#btn-login');
@@ -1374,7 +1466,16 @@ function startDemo() {
     tasks: [...tasks.values()], todayByPlace: { seo: 4, legale: 2, ingegneria: 6, ricerca: 9 }, todayTotal: 27,
     council: { active: true, inSession: council },
     city,
+    launches,
   });
+  // consegne finte: ogni tanto un progetto va su GitHub e parte il razzo
+  const launches = [{ id: 'l0', repo: 'Bazaar', branch: 'main', commits: 3, at: new Date(Date.now() - 3600e3).toISOString() }];
+  setInterval(() => {
+    const repo = ['Bazaar', 'agentopoli', 'Studio', 'UniSearch'][Math.floor(Math.random() * 4)];
+    launches.push({ id: 'l' + Date.now(), repo, branch: 'main', commits: 1 + Math.floor(Math.random() * 5), at: new Date().toISOString() });
+    if (launches.length > 15) launches.shift();
+    push();
+  }, 45000);
   push();
   let tick = 0;
   setInterval(() => {
