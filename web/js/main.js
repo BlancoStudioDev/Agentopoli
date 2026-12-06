@@ -261,7 +261,9 @@ function spawnResidents() {
   app.residents.set('coworking', claudio);
 
   const homes = { claudeAgent: 'consiglio', antigravity: 'antigravity', opencode: 'opencode' };
+  const crewIds = new Set((app.cfg.crew?.members || []).map((c) => c.id));
   for (const m of app.cfg.council.members) {
+    if (crewIds.has(m.id)) continue;   // siede nel Gran Consiglio ma è anche dell'equipaggio (GLM 5.3): un solo astronauta
     const homeId = homes[m.provider] || 'consiglio';
     const place = app.places.get(homeId);
     const p = addPerson(new Person({
@@ -271,7 +273,7 @@ function spawnResidents() {
     p.member = m;
     p.group.position.copy(place.doorW);
     app.members.set(m.id, p);
-    if (homeId !== 'consiglio') app.residents.set(homeId, p);
+    if (homeId !== 'consiglio' && !app.residents.has(homeId)) app.residents.set(homeId, p);
   }
 
   // equipaggio su chiamata: aspetta sulle panchine della sua stazione, non gironzola
@@ -289,6 +291,7 @@ function spawnResidents() {
     if (p.bench) { p.sitAt(p.bench); p.onBench = true; } else if (station) p.group.position.copy(station.doorW);
     p.pause = Math.random() * 8;
     app.crew.set(m.id, p);
+    if (app.cfg.council.members.some((x) => x.id === m.id)) { p.member = app.cfg.council.members.find((x) => x.id === m.id); app.members.set(m.id, p); }
   }
 }
 

@@ -802,12 +802,12 @@ const DOME_R = 5.6;
 const DORM_R = 10;
 function makeBed(color) {
   const g = new THREE.Group();   // testa verso -z, piedi verso +z
-  g.add(at(box(1.0, 0.3, 2.1, mat(C.metal), 0.05), 0, 0.15, 0));
-  g.add(at(box(0.88, 0.14, 1.94, mat('#eeeae2'), 0.05), 0, 0.37, 0));
-  g.add(at(box(0.92, 0.07, 1.15, mat(color), 0.03), 0, 0.47, 0.38));
-  g.add(at(box(0.6, 0.12, 0.34, mat('#ffffff'), 0.06), 0, 0.5, -0.72));
-  g.add(at(box(1.0, 0.95, 0.14, mat(color), 0.05), 0, 0.47, -1.05));
-  g.add(at(sphere(0.07, glow('#ffd27a', 0.8), 8, 6), 0.32, 0.86, -0.96));
+  g.add(at(box(0.9, 0.3, 2.1, mat(C.metal), 0.05), 0, 0.15, 0));
+  g.add(at(box(0.8, 0.14, 1.94, mat('#eeeae2'), 0.05), 0, 0.37, 0));
+  g.add(at(box(0.84, 0.07, 1.15, mat(color), 0.03), 0, 0.47, 0.38));
+  g.add(at(box(0.56, 0.12, 0.34, mat('#ffffff'), 0.06), 0, 0.5, -0.72));
+  g.add(at(box(0.9, 0.95, 0.14, mat(color), 0.05), 0, 0.47, -1.05));
+  g.add(at(sphere(0.07, glow('#ffd27a', 0.8), 8, 6), 0.28, 0.86, -0.96));
   return g;
 }
 function makeDorm(place, beds) {
@@ -1163,7 +1163,9 @@ function makeOnCallBenches(root, crew, color) {
   for (const side of [1, -1]) {
     const row = side === 1 ? ids.slice(0, per) : ids.slice(per, per * 2);
     const n = per;
-    const xs = Array.from({ length: n }, (_, i) => side * (2.45 + i * 0.86));
+    // posti più stretti se l'equipaggio è numeroso: le panchine restano dentro l'isola
+    const gap = n > 6 ? 0.74 : 0.86;
+    const xs = Array.from({ length: n }, (_, i) => side * (2.35 + i * gap));
     const g = new THREE.Group();
     const cx = (xs[0] + xs[n - 1]) / 2;
     const len = Math.abs(xs[n - 1] - xs[0]) + 0.9;
@@ -1563,8 +1565,8 @@ export function buildWorld(scene, cfg, quality) {
 
   // Alloggi, dietro al Consiglio, con la loro strada che passa tra il Consiglio e l'ufficio a 215°
   {
-    const p = { id: 'alloggi', kind: 'dorm', name: 'Alloggi', color: '#8a7fd6', icon: '🛏️', cfg: { description: 'Il dormitorio della base: un letto a capsula per ogni astronauta.' } };
-    const root = makeDorm(p, 32);
+    const p = { id: 'alloggi', kind: 'dorm', name: 'Alloggi', color: '#8a7fd6', icon: '🛏️', cfg: { description: 'Il dormitorio della base: un letto a capsula per ogni astronauta, con qualche posto libero per chi arriva.' } };
+    const root = makeDorm(p, 36);
     scene.add(root);
     // la strada parte dal piazzale accanto a quella del Consiglio e passa nel varco tra il Consiglio (base r 10.1)
     // e l'ufficio a 215° (base r 6.15): il varco è largo ~3.2, la strada 2.2

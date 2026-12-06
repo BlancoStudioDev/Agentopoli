@@ -405,6 +405,20 @@
         "role": "Seconda lettura indipendente, gratuita (riserva: DeepSeek via Token Harbor)",
         "chamber": "gran",
         "reserve": "deepseek-th"
+      },
+      {
+        "id": "glm",
+        "name": "GLM 5.3",
+        "seat": "Revisore",
+        "provider": "opencode",
+        "model": "omniroute/runcrate/zai-org/GLM-5.3",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#2d9cdb",
+        "accessory": "goggles",
+        "role": "Revisore con il voto, il più forte nel codice tra i gratuiti (Runcrate, quota settimanale)",
+        "chamber": "gran"
       }
     ],
     "chamberName": "Gran Consiglio",
@@ -436,7 +450,9 @@
           "qwen36-27b",
           "qwen-vl",
           "sensenova",
-          "ernie"
+          "ernie",
+          "glm-flash",
+          "qwen38-flash"
         ],
         "relatore": "qwen-plus",
         "how": "consulto",
@@ -800,6 +816,91 @@
           "nemotron super vl"
         ],
         "good": "velocissimo, legge immagini e file lunghi"
+      },
+      {
+        "id": "glm",
+        "name": "GLM 5.3",
+        "role": "Programmatore di missione",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/runcrate/zai-org/GLM-5.3",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#2d9cdb",
+        "accessory": "goggles",
+        "aliases": [
+          "glm",
+          "glm 5.3",
+          "glm5.3",
+          "glm-5.3",
+          "zhipu",
+          "z.ai"
+        ],
+        "good": "programmare e rivedere codice: gli agenti possono dargli compiti di codice anche senza che tu lo chieda. Quota settimanale di Runcrate, che si azzera il lunedì",
+        "maxInputTokens": 60000,
+        "autonomous": true,
+        "autonomousFor": "programmazione"
+      },
+      {
+        "id": "glm-flash",
+        "name": "GLM 5.3 Flash",
+        "role": "Cadetto",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/runcrate/zai-org/GLM-5.3-Flash",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#56ccf2",
+        "accessory": "cap",
+        "aliases": [
+          "glm flash",
+          "glm 5.3 flash",
+          "glm5.3 flash",
+          "glm-5.3-flash"
+        ],
+        "good": "seconda lettura veloce, stessa famiglia di GLM 5.3 (stessa quota Runcrate)",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "qwen38-flash",
+        "name": "Qwen 3.8 Flash",
+        "role": "Cadetto",
+        "via": "opencode",
+        "provider": "opencode",
+        "model": "omniroute/runcrate/Qwen/Qwen3.8-Flash",
+        "options": {
+          "variant": "high"
+        },
+        "color": "#f2994a",
+        "accessory": "headset",
+        "aliases": [
+          "qwen 3.8 flash",
+          "qwen3.8 flash",
+          "qwen3.8-flash"
+        ],
+        "good": "compiti brevi, il Flash più recente dei Qwen (quota Runcrate)",
+        "maxInputTokens": 60000
+      },
+      {
+        "id": "command-a",
+        "name": "Command A+",
+        "role": "Consulente ospite",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "cohere/command-a-plus-05-2026",
+        "color": "#d35d6e",
+        "accessory": "book",
+        "maxInputTokens": 60000,
+        "maxOutputTokens": 4000,
+        "aliases": [
+          "command a",
+          "command a+",
+          "command a plus",
+          "cohere"
+        ],
+        "good": "parere di una famiglia diversa (Cohere). Solo 1.000 chiamate al mese e solo uso non commerciale"
       }
     ],
     "apprentices": {
