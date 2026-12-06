@@ -1,6 +1,6 @@
 ---
 name: equipaggio
-description: Usa un modello gratuito dell'equipaggio di Agentopoli (OmniRoute) come subagente o per un consulto, per esempio Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B, Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova, DeepSeek di Token Harbor, Qwen 3.8 27B, GPT-OSS 120B, GPT-OSS 20B, GLM 5.3, GLM 5.3 Flash, Qwen 3.8 Flash e Command A+. Usala quando Tommaso nomina esplicitamente uno di questi modelli («usa un subagente di Qwen 3.7 Max», «fallo fare a Qwen Coder», «chiedi a GPT-OSS»), oppure quando decidi tu di dare un compito di programmazione a Qwen 3.8 Max o a GLM 5.3, o un compito minore (bozza di codice, test, conversione, riassunto, descrizione di uno screenshot) agli apprendisti Nemotron: sono gli unici dell'equipaggio che puoi usare di tua iniziativa.
+description: Usa un modello gratuito dell'equipaggio di Agentopoli (OmniRoute) come subagente o per un consulto, per esempio Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B, Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova, DeepSeek di Token Harbor, Qwen 3.8 27B, GPT-OSS 120B, GPT-OSS 20B, GLM 5.3 e Command A+. Usala quando Tommaso nomina esplicitamente uno di questi modelli («usa un subagente di Qwen 3.7 Max», «fallo fare a Qwen Coder», «chiedi a GPT-OSS»), oppure quando decidi tu di dare un compito di programmazione a Qwen 3.8 Max o a GLM 5.3, o un compito minore (bozza di codice, test, conversione, riassunto, descrizione di uno screenshot) agli apprendisti Nemotron: sono gli unici dell'equipaggio che puoi usare di tua iniziativa.
 ---
 
 # L'equipaggio su chiamata
@@ -36,8 +36,6 @@ L'elenco vero è in `crew.members` di `~/code/agentopoli/config/world.json` (sul
 | sensenova | SenseNova 6.8 Flash Lite | subagente OpenCode | punto di vista di una famiglia diversa |
 | ernie | ERNIE 5.5 Flash (Baidu, OpenRouter) | subagente OpenCode | lavoro d'ufficio, automazioni, famiglia diversa |
 | glm | GLM 5.3 (Runcrate) | subagente OpenCode, **anche di tua iniziativa** | programmare, rivedere codice (quota settimanale) |
-| glm-flash | GLM 5.3 Flash (Runcrate) | subagente OpenCode | seconda lettura veloce (stessa quota di GLM 5.3) |
-| qwen38-flash | Qwen 3.8 Flash (Runcrate) | subagente OpenCode | compiti brevi (quota Runcrate) |
 | command-a | Command A+ (Cohere) | solo consulto | parere di una famiglia diversa; 1.000 chiamate al mese, solo uso non commerciale |
 | deepseek-th | DeepSeek V4.1 Flash · Token Harbor | subagente OpenCode | lo stesso DeepSeek, quando quello di OpenCode è giù |
 | qwen-27b | Qwen 3.8 27B (Groq) | solo consulto | pareri brevi in meno di un secondo |

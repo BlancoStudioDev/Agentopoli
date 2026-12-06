@@ -450,9 +450,7 @@
           "qwen36-27b",
           "qwen-vl",
           "sensenova",
-          "ernie",
-          "glm-flash",
-          "qwen38-flash"
+          "ernie"
         ],
         "relatore": "qwen-plus",
         "how": "consulto",
@@ -841,47 +839,6 @@
         "maxInputTokens": 60000,
         "autonomous": true,
         "autonomousFor": "programmazione"
-      },
-      {
-        "id": "glm-flash",
-        "name": "GLM 5.3 Flash",
-        "role": "Cadetto",
-        "via": "opencode",
-        "provider": "opencode",
-        "model": "omniroute/runcrate/zai-org/GLM-5.3-Flash",
-        "options": {
-          "variant": "high"
-        },
-        "color": "#56ccf2",
-        "accessory": "cap",
-        "aliases": [
-          "glm flash",
-          "glm 5.3 flash",
-          "glm5.3 flash",
-          "glm-5.3-flash"
-        ],
-        "good": "seconda lettura veloce, stessa famiglia di GLM 5.3 (stessa quota Runcrate)",
-        "maxInputTokens": 60000
-      },
-      {
-        "id": "qwen38-flash",
-        "name": "Qwen 3.8 Flash",
-        "role": "Cadetto",
-        "via": "opencode",
-        "provider": "opencode",
-        "model": "omniroute/runcrate/Qwen/Qwen3.8-Flash",
-        "options": {
-          "variant": "high"
-        },
-        "color": "#f2994a",
-        "accessory": "headset",
-        "aliases": [
-          "qwen 3.8 flash",
-          "qwen3.8 flash",
-          "qwen3.8-flash"
-        ],
-        "good": "compiti brevi, il Flash più recente dei Qwen (quota Runcrate)",
-        "maxInputTokens": 60000
       },
       {
         "id": "command-a",
