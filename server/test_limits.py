@@ -195,6 +195,7 @@ def build_db(path: Path) -> Path:
             last_error="invalid api key sk-abc12345 for person@example.com https://api.example.com/v1",
         )
         conn("spento", is_active=0, test_status="disabled")
+        conn("lento", rate_limited_until=iso(NOW + timedelta(hours=1)))
 
         def quota(provider: str, window: str, remaining: float, exhausted: int = 0,
                   resets: str | None = None, created: str | None = None) -> None:
@@ -404,6 +405,17 @@ class LimitsTest(unittest.TestCase):
         self.assertNotIn("omniroute/groq/old/model", self.models)
         for model in self.result["models"]:
             self.assertNotIn("connection-test", model["id"])
+
+    def test_rate_limited_connection_warns(self) -> None:
+        lento = self.providers["omniroute:lento"]
+        self.assertEqual(lento["status"], "warning")
+        self.assertTrue(lento["rateLimitedUntil"])
+        self.assertIn("Limite attivo", lento["summary"])
+        texts = [
+            alert["text"] for alert in self.result["alerts"]
+            if alert["provider"] == "omniroute:lento"
+        ]
+        self.assertTrue(any("limite di richieste" in text.lower() for text in texts))
 
     def test_failing_connection_alert_is_sanitized(self) -> None:
         broken = self.providers["omniroute:broken"]
