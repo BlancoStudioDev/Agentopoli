@@ -1096,10 +1096,13 @@ function providerMeter(w) {
 
 function limitProvider(p) {
   const wins = (p.windows || []).map(providerMeter).join('');
-  return `<div class="prov">
+  // righe per account o modello: quota esaurita e quando torna, oppure disponibile
+  const lines = (p.lines || []).map((l) => `<li><span class="dot-status ${l.tone === 'bad' ? 'bad' : l.tone === 'warn' ? 'warn' : 'ok'}"></span><span class="pl-name">${esc(l.label)}</span><span class="pl-text">${esc(l.text)}</span></li>`).join('');
+  return `<div class="prov ${p.status === 'exhausted' ? 'is-out' : ''}">
     <div class="prov-name"><span class="dot-status ${LIMIT_TONE[p.status] || 'dim'}"></span>${esc(p.label)}</div>
-    <div class="prov-sum">${wins ? '' : esc(p.summary || '')}</div>
+    <div class="prov-sum">${wins && !lines ? '' : esc(p.summary || '')}</div>
     ${wins ? `<div class="prov-wins">${wins}</div>` : ''}
+    ${lines ? `<ul class="prov-lines">${lines}</ul>` : ''}
   </div>`;
 }
 
@@ -1585,8 +1588,8 @@ function startDemo() {
         { id: 'five_hour', label: 'sessione', usedPercent: 20, remainingPercent: 80, resetsAt: null, isExhausted: false },
         { id: 'seven_day', label: 'settimanale', usedPercent: 92, remainingPercent: 8, resetsAt: null, isExhausted: false },
       ] },
-      { id: 'antigravity', label: 'Gemini (Antigravity)', enabled: true, status: 'ok', summary: '2 account pronti', windows: [] },
-      { id: 'opencode', label: 'OpenCode', enabled: true, status: 'ok', summary: 'Limiti non disponibili', windows: [] },
+      { id: 'antigravity', label: 'Gemini (Antigravity)', enabled: true, status: 'warning', summary: '1 account su 2 disponibili', windows: [], lines: [{ label: 'Account 1', text: "Quota dell'account esaurita · torna 13/12 11:29", tone: 'bad' }, { label: 'Account 2', text: 'Disponibile', tone: 'ok' }] },
+      { id: 'opencode', label: 'OpenCode', enabled: true, status: 'exhausted', summary: 'Quota gratuita esaurita · dalle 08/12 14:55', windows: [], lines: [{ label: 'deepseek-v4.1-flash-free', text: 'Quota gratuita esaurita · dalle 08/12 14:55 · ritorno non indicato', tone: 'bad' }] },
       { id: 'omniroute:xkiro', label: 'xKiro', enabled: true, status: 'ok', summary: '', windows: [
         { id: 'free_daily', label: 'Quota giornaliera', usedPercent: 10, remainingPercent: 90, resetsAt: null, isExhausted: false },
       ] },

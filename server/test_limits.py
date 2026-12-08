@@ -287,7 +287,7 @@ class LimitsTest(unittest.TestCase):
 
         provider_keys = {
             "id", "label", "group", "enabled", "status", "summary",
-            "checkedAt", "windows", "rateLimitedUntil",
+            "checkedAt", "windows", "rateLimitedUntil", "lines",
         }
         model_keys = {
             "id", "label", "provider", "providerLabel", "status", "recommended",
@@ -485,6 +485,45 @@ class LimitsTest(unittest.TestCase):
             self.assertEqual(result["providers"], [])
             self.assertEqual(result["models"], [])
             self.assertEqual(result["alerts"], [])
+
+
+
+class LiveLimitsTest(unittest.TestCase):
+    """Limiti letti dagli errori veri dei thread di T3 Code (OpenCode Zen, account Gemini)."""
+
+    def test_errors_mark_providers_and_models(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            caches = tmp / "caches"
+            caches.mkdir()
+            for name in ("antigravity.json", "antigravity_2.json"):
+                (caches / name).write_text(json.dumps({"enabled": True, "status": "ready", "auth": {"status": "authenticated"}, "models": [{"slug": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen"}]}))
+            (caches / "opencode.json").write_text(json.dumps({"enabled": True, "status": "ready", "models": [{"slug": "opencode/deepseek-v4.1-flash-free", "name": "DeepSeek"}], "usageLimits": {"windows": [], "unavailable": {"reason": "unsupported"}}}))
+            db = tmp / "state.sqlite"
+            c = sqlite3.connect(db)
+            c.execute("CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, provider_instance_id TEXT, payload_json TEXT, status TEXT, completed_at TEXT)")
+            c.execute("CREATE TABLE orchestration_v2_projection_turn_items (run_id TEXT, type TEXT, updated_at TEXT, payload_json TEXT)")
+
+            def fail(run, inst, model, failure, at):
+                c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)", (run, inst, json.dumps({"modelSelection": {"model": model}}), "failed", at))
+                c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?)", (run, "error", at, json.dumps({"failure": failure})))
+
+            iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            fail("r1", "antigravity", "gemini-4-hydrogen", {"class": "usage_limit", "code": "RESOURCE_EXHAUSTED", "message": "Individual quota reached.", "resetAt": iso(NOW + timedelta(days=4))}, iso(NOW - timedelta(hours=1)))
+            fail("r2", "opencode", "opencode/deepseek-v4.1-flash-free", {"class": "provider_error", "code": "provider.free-limit", "message": "Free usage limit reached."}, iso(NOW - timedelta(minutes=30)))
+            # un rallentamento vecchio di 5 ore non conta più
+            fail("r3", "opencode", "omniroute/xkiro/qwen/qwen3.8-max:free", {"class": "usage_limit", "code": "provider.rate-limit", "message": "All credentials are cooling down"}, iso(NOW - timedelta(hours=5)))
+            c.commit()
+            c.close()
+            result = collect_limits({}, now=NOW, t3_caches_dir=caches, omniroute_db=tmp / "none.sqlite", t3_state_db=db)
+            prov = {p["id"]: p for p in result["providers"]}
+            self.assertEqual(prov["antigravity"]["status"], "warning")          # un account su due libero
+            self.assertEqual([l["text"].startswith("Disponibile") for l in prov["antigravity"]["lines"]], [False, True])
+            self.assertEqual(prov["opencode"]["status"], "exhausted")
+            self.assertTrue(any("OpenCode" in a["text"] for a in result["alerts"]))
+            gem = next(m for m in result["models"] if m["provider"] == "antigravity")
+            self.assertFalse(gem["recommended"])
+            self.assertNotIn("omniroute:xkiro", {k for k, p in prov.items() if p["lines"]})
 
 
 if __name__ == "__main__":

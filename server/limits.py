@@ -968,11 +968,199 @@ def _provider_sort_key(provider: dict):
 _STATUS_RANK = {"ok": 0, "warning": 1, "exhausted": 2, "error": 3, "disabled": 4}
 
 
+# ───────────────────────── limiti visti nei lavori veri (T3 Code) ─────────────────────────
+# Le quote di OpenCode Zen, Gemini (Antigravity) e dei provider gratuiti di OmniRoute non hanno
+# un contatore leggibile: il segnale vero sono gli errori «limite raggiunto» dei thread di T3 Code.
+# Un errore resta valido fino al suo resetAt; se non lo dice, finché non arriva una risposta
+# riuscita dallo stesso provider e modello (al massimo 24 ore per le quote, 2 ore per i rallentamenti).
+
+EXHAUST_TTL = timedelta(hours=24)
+THROTTLE_TTL = timedelta(hours=2)
+
+
+def _failure_kind(failure: dict) -> str | None:
+    cls = str(failure.get("class") or "").lower()
+    code = str(failure.get("code") or "")
+    msg = str(failure.get("message") or "").lower()
+    if code == "provider.rate-limit" or "cooling down" in msg or "[529]" in msg or "capacity is full" in msg or "[429]" in msg or "too many requests" in msg:
+        return "throttled"
+    if cls == "usage_limit" or code in ("RESOURCE_EXHAUSTED", "provider.free-limit") or "limit reached" in msg or "quota" in msg or "insufficient credit" in msg:
+        return "exhausted"
+    return None
+
+
+def _failure_reason(failure: dict, kind: str) -> str:
+    code = str(failure.get("code") or "")
+    msg = str(failure.get("message") or "").lower()
+    if code == "provider.free-limit":
+        return "quota gratuita esaurita"
+    if code == "RESOURCE_EXHAUSTED" or "individual quota" in msg:
+        return "quota dell'account esaurita"
+    if "cooling down" in msg:
+        return "tutte le chiavi in raffreddamento"
+    if "capacity is full" in msg or "[529]" in msg:
+        return "capacità gratuita piena"
+    if "[429]" in msg or "too many requests" in msg:
+        return "troppe richieste"
+    return "quota esaurita" if kind == "exhausted" else "rallentato"
+
+
+def _read_t3_failures(db: Path, now: datetime) -> dict:
+    """Errori di quota degli ultimi 7 giorni e ultime risposte riuscite, per (istanza, modello)."""
+    out = {"failures": [], "ok": {}}
+    conn = _open_db(db)
+    if conn is None:
+        return out
+    since = (now - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        for at, instance, run_json, item_json in _rows(conn, """
+            SELECT t.updated_at, r.provider_instance_id, r.payload_json, t.payload_json
+            FROM orchestration_v2_projection_turn_items t
+            JOIN orchestration_v2_projection_runs r ON r.run_id = t.run_id
+            WHERE t.type = 'error' AND t.updated_at >= ?""", (since,)):
+            try:
+                failure = (json.loads(item_json) or {}).get("failure") or {}
+                run = json.loads(run_json) or {}
+            except (TypeError, ValueError):
+                continue
+            kind = _failure_kind(failure)
+            if not kind:
+                continue
+            model = str(((run.get("modelSelection") or {}).get("model")) or "")
+            out["failures"].append({
+                "at": at, "instance": instance or "", "model": model, "kind": kind,
+                "reason": _failure_reason(failure, kind), "resetsAt": _str_or_none(failure.get("resetAt")),
+            })
+        for instance, run_json, done in _rows(conn, """
+            SELECT provider_instance_id, payload_json, completed_at FROM orchestration_v2_projection_runs
+            WHERE status = 'completed' AND completed_at >= ?""", (since,)):
+            try:
+                model = str(((json.loads(run_json) or {}).get("modelSelection") or {}).get("model") or "")
+            except (TypeError, ValueError):
+                continue
+            key = (instance or "", model)
+            if done and (key not in out["ok"] or done > out["ok"][key]):
+                out["ok"][key] = done
+    finally:
+        conn.close()
+    return out
+
+
+def _failure_target(instance: str, model: str) -> tuple[str, str | None, str]:
+    """(id provider della scheda, provider OmniRoute o None, modello base)."""
+    if instance.startswith("antigravity"):
+        return "antigravity", None, model
+    if instance == "claudeAgent":
+        return "claudeAgent", None, model
+    if model.lower().startswith("omniroute/"):
+        rest = model[len("omniroute/"):]
+        omni, _, base = rest.partition("/")
+        return f"omniroute:{omni.lower()}", omni.lower(), base
+    return instance or "opencode", None, model
+
+
+def _active_limits(data: dict, now: datetime) -> list[dict]:
+    """Un limite attivo per (istanza, modello): il più recente, se non è ancora passato."""
+    latest: dict[tuple, dict] = {}
+    for f in data["failures"]:
+        key = (f["instance"], f["model"])
+        if key not in latest or f["at"] > latest[key]["at"]:
+            latest[key] = f
+    active = []
+    for (instance, model), f in latest.items():
+        at = _parse_ts(f["at"])
+        if at is None:
+            continue
+        reset = _parse_ts(f["resetsAt"]) if f["resetsAt"] else None
+        if reset is not None:
+            if reset <= now:
+                continue
+        else:
+            ok = data["ok"].get((instance, model))
+            if ok and ok > f["at"]:
+                continue
+            if now - at > (EXHAUST_TTL if f["kind"] == "exhausted" else THROTTLE_TTL):
+                continue
+        active.append(dict(f))
+    active.sort(key=lambda f: f["at"], reverse=True)
+    return active
+
+
+def _account_label(instance: str) -> str:
+    m = re.match(r"antigravity(?:_(\d+))?$", instance)
+    if m:
+        return f"Account {m.group(1) or 1}"
+    return instance
+
+
+def _limit_text(f: dict) -> str:
+    when = f"torna {_short_ts(f['resetsAt'])}" if f["resetsAt"] else f"dalle {_short_ts(f['at'])} · ritorno non indicato"
+    return f"{f['reason'][0].upper()}{f['reason'][1:]} · {when}"
+
+
+def _apply_live_limits(providers: list[dict], active: list[dict], antigravity_accounts: list[str]) -> dict:
+    """Aggiorna stato e righe dei provider con i limiti visti nei lavori veri.
+    Restituisce {(provider_id, base_lower): limite} per marcare i modelli."""
+    by_id = {p["id"]: p for p in providers}
+    per_model: dict[tuple, dict] = {}
+    grouped: dict[str, list[dict]] = {}
+    for f in active:
+        pid, _omni, base = _failure_target(f["instance"], f["model"])
+        grouped.setdefault(pid, []).append(f)
+        per_model.setdefault((pid, base.lower()), f)
+        if pid == "antigravity":
+            per_model.setdefault(("antigravity", "*"), f)
+    for pid, provider in by_id.items():
+        provider.setdefault("lines", [])
+        lims = grouped.get(pid, [])
+        if pid == "antigravity" and antigravity_accounts:
+            # una riga per account: esaurito (con il ritorno) oppure libero
+            hit = {f["instance"]: f for f in lims}
+            free = 0
+            for inst in antigravity_accounts:
+                f = hit.get(inst)
+                if f:
+                    provider["lines"].append({"label": _account_label(inst), "text": _limit_text(f), "tone": "bad" if f["kind"] == "exhausted" else "warn"})
+                else:
+                    free += 1
+                    provider["lines"].append({"label": _account_label(inst), "text": "Disponibile", "tone": "ok"})
+            exhausted = [f for f in lims if f["kind"] == "exhausted"]
+            if exhausted and free == 0:
+                provider["status"] = "exhausted"
+                first = min((f["resetsAt"] for f in exhausted if f["resetsAt"]), default=None)
+                provider["summary"] = f"Tutti gli account esauriti{' · il primo torna ' + _short_ts(first) if first else ''}"
+            elif lims:
+                provider["status"] = "warning" if provider["status"] == "ok" else provider["status"]
+                provider["summary"] = f"{free} account su {len(antigravity_accounts)} disponibili"
+            continue
+        if not lims:
+            continue
+        for f in lims:
+            _p, _o, base = _failure_target(f["instance"], f["model"])
+            name = base.rsplit("/", 1)[-1] or "modelli gratuiti"
+            provider["lines"].append({"label": name, "text": _limit_text(f), "tone": "bad" if f["kind"] == "exhausted" else "warn"})
+        if pid == "opencode":
+            # su OpenCode il limite riguarda i suoi modelli gratuiti (Zen): i modelli OmniRoute passano da un'altra parte
+            exhausted = [f for f in lims if f["kind"] == "exhausted"]
+            if exhausted:
+                provider["status"] = "exhausted"
+                provider["summary"] = "Quota gratuita esaurita · " + (f"torna {_short_ts(exhausted[0]['resetsAt'])}" if exhausted[0]["resetsAt"] else f"dalle {_short_ts(exhausted[0]['at'])}")
+            continue
+        if any(f["kind"] == "exhausted" for f in lims) and provider["status"] in ("ok", "warning"):
+            provider["status"] = "warning"
+        elif provider["status"] == "ok":
+            provider["status"] = "warning"
+        n = len(lims)
+        provider["summary"] = f"{n} model{'lo' if n == 1 else 'li'} con limiti attivi"
+    return per_model
+
+
 def collect_limits(
     cfg: dict | None = None,
     now: datetime | None = None,
     t3_caches_dir: Path | None = None,
     omniroute_db: Path | None = None,
+    t3_state_db: Path | None = None,
 ) -> dict:
     """Fotografa limiti, stato e consigli su provider e modelli.
 
@@ -988,6 +1176,11 @@ def collect_limits(
     omni = _read_omniroute(db_path, moment)
     omni_providers, omni_issues = _omni_providers(omni, moment)
     providers.extend(omni_providers)
+
+    state_db = Path(t3_state_db).expanduser() if t3_state_db else Path.home() / ".t3" / "userdata" / "statev2.sqlite"
+    accounts = sorted(p.stem for p in caches.glob("antigravity*.json")) if caches.is_dir() else []
+    live = _active_limits(_read_t3_failures(state_db, moment), moment) if (t3_state_db or not t3_caches_dir) else []
+    live_by_model = _apply_live_limits(providers, live, accounts)
 
     known_omni = set(omni["providers"]) | {
         "openrouter", "xkiro", "groq", "tokenharbor", "runcrate", "cohere",
@@ -1064,11 +1257,18 @@ def collect_limits(
         rate_limits = int(stat.get("rate_limits", 0))
 
         status = _model_status(pstatus, window, calls, errors)
+        lim = live_by_model.get((raw["provider"], raw["base"].lower()))
+        if lim is None and raw["provider"] == "antigravity" and pstatus == "exhausted":
+            lim = live_by_model.get(("antigravity", "*"))
+        if lim is None and raw["provider"] == "opencode" and pstatus == "exhausted":
+            lim = {"kind": "exhausted", "reason": "quota gratuita esaurita", "resetsAt": None, "at": None}
+        if lim is not None:
+            status = "exhausted" if lim["kind"] == "exhausted" else ("warning" if status == "ok" else status)
         used = window["usedPercent"] if window else None
         remaining = window["remainingPercent"] if window else None
         free = raw["base"].lower().endswith(":free")
 
-        recommended = True
+        recommended = lim is None
         if status in ("exhausted", "error", "disabled"):
             recommended = False
         elif used is not None and used >= AVOID_PERCENT:
@@ -1090,10 +1290,10 @@ def collect_limits(
             "calls24h": calls,
             "errors24h": errors,
             "rateLimits24h": rate_limits,
-            "note": _model_note(
+            "note": (provider["summary"] if lim and raw["provider"] == "antigravity" and pstatus == "exhausted" else _limit_text(lim) if lim and lim.get("at") else (lim["reason"].capitalize() + " — non usare") if lim else _model_note(
                 status, window, calls, errors, rate_limits,
                 raw["role"], free, missing_provider,
-            ),
+            )),
         })
 
     # 5. Avvisi: quote critiche, limiti di richieste, test di connessione, modelli in errore.
@@ -1107,7 +1307,7 @@ def collect_limits(
             continue
         label = provider["label"]
         if provider["status"] == "exhausted" and not provider["windows"]:
-            add_alert("error", provider["id"], f"{label}: quota esaurita")
+            add_alert("error", provider["id"], f"{label}: {provider['summary'][0].lower()}{provider['summary'][1:]}" if provider.get("lines") else f"{label}: quota esaurita")
         if provider["status"] == "error" and not provider["windows"] and provider["group"] == "t3":
             add_alert("error", provider["id"], f"{label}: provider non disponibile")
         for window in provider["windows"]:
