@@ -861,6 +861,82 @@
           "cohere"
         ],
         "good": "parere di una famiglia diversa (Cohere). Solo 1.000 chiamate al mese e solo uso non commerciale"
+      },
+      {
+        "id": "nemotron-lightning",
+        "name": "Nemotron 3.5 Lightning · NVIDIA",
+        "role": "Consulente NIM",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
+        "maxInputTokens": 30000,
+        "maxOutputTokens": 4000,
+        "color": "#76b900",
+        "accessory": "goggles",
+        "aliases": [
+          "nemotron lightning",
+          "nemotron 3.5 lightning",
+          "nemotron nim",
+          "nvidia nim"
+        ],
+        "good": "parere veloce dalla quota gratuita di NVIDIA NIM"
+      },
+      {
+        "id": "glm-flash",
+        "name": "GLM 5.3 Flash · Gonka",
+        "role": "Consulente ospite",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "openai-compatible-chat-gonkabroker/zai-org/GLM-5.3-Flash",
+        "maxInputTokens": 30000,
+        "maxOutputTokens": 4000,
+        "color": "#2d9cdb",
+        "accessory": "goggles",
+        "aliases": [
+          "glm flash",
+          "glm 5.3 flash",
+          "gonka",
+          "gonka broker"
+        ],
+        "good": "GLM 5.3 in versione Flash dal broker Gonka, gratis"
+      },
+      {
+        "id": "gemini-studio",
+        "name": "Gemini 3.5 Flash · AI Studio",
+        "role": "Consulente ospite",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "gemini/gemini-3.5-flash",
+        "maxInputTokens": 60000,
+        "maxOutputTokens": 4000,
+        "color": "#8a7cf0",
+        "accessory": "sparkle",
+        "aliases": [
+          "gemini ai studio",
+          "gemini studio",
+          "ai studio",
+          "gemini 3.5 flash"
+        ],
+        "good": "Gemini 3.5 Flash dalla quota gratuita di Google AI Studio"
+      },
+      {
+        "id": "ovh-llama",
+        "name": "Llama 3.3 70B · OVHcloud",
+        "role": "Consulente ospite",
+        "via": "consulto",
+        "provider": "omniroute",
+        "model": "ovhcloud/Meta-Llama-3_3-70B-Instruct",
+        "maxInputTokens": 20000,
+        "maxOutputTokens": 3000,
+        "color": "#2563eb",
+        "accessory": "book",
+        "aliases": [
+          "ovh",
+          "ovhcloud",
+          "llama ovh",
+          "llama 70b"
+        ],
+        "good": "Llama 3.3 70B da OVHcloud, gratis ma con pochi accessi al minuto (circa 2 per modello)"
       }
     ],
     "apprentices": {
