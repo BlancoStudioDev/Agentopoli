@@ -161,10 +161,11 @@ dialog input { height: 40px; padding: 0 12px; border-radius: var(--r-sm); border
 .btn.primary { background: var(--text); border-color: var(--text); color: var(--surface); }
 .btn.ghost { background: transparent; }
 
-/* limiti di modelli e provider: una scheda larga, da consultare prima di scegliere un modello */
-dialog.limits { width: min(760px, calc(100vw - 24px)); max-height: min(820px, calc(100dvh - 40px)); overflow: hidden; }
-dialog.limits[open] { display: flex; flex-direction: column; }
-.limits-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 12px; border-bottom: 1px solid var(--border); }
+/* limiti di modelli e provider: una scheda larga, da consultare prima di scegliere un modello.
+   Il dialog scorre da solo (niente flex annidato): così il contenuto si vede anche su finestre basse
+   e nei browser che schiacciano i figli flex dentro <dialog>. */
+dialog.limits { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
+.limits-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .limits-head h2 { font-size: 16px; font-weight: 600; }
 .limits-head .muted { margin: 3px 0 0; font-size: 12px; }
 .limits-head .close { margin-left: auto; flex: none; }
@@ -172,7 +173,7 @@ dialog.limits[open] { display: flex; flex-direction: column; }
 .chip { height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background 120ms ease-out, color 120ms ease-out; }
 .chip:hover { background: var(--hover); }
 .chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--surface); }
-.limits-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 18px; }
+.limits-body { padding: 4px 18px 18px; }
 .limits-hint { margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-3); }
 .limits-sec { margin: 16px 0 7px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 .limits-sec .dim { text-transform: none; letter-spacing: 0; font-weight: 500; }
@@ -253,7 +254,7 @@ dialog.limits[open] { display: flex; flex-direction: column; }
   .devices.mob-only { gap: 16px; padding: 10px 14px; border-left: 0; border-bottom: 1px solid var(--border); }
   .row { padding: 12px 14px; }
   .inspector { left: 8px; right: 8px; bottom: calc(var(--peek) + 8px + env(safe-area-inset-bottom)); width: auto; max-height: 55dvh; }
-  dialog.limits { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  dialog.limits { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
   .limits-head { padding: 14px 14px 10px; }
   .limits-filters { padding: 8px 14px 2px; }
   .limits-body { padding: 2px 14px 14px; }
