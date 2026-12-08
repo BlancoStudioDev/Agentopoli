@@ -118,10 +118,19 @@ def ask(model: str, system: str, text: str, max_tokens: int, image: Path | None 
         try:
             with urllib.request.urlopen(req, timeout=240) as r:
                 d = json.load(r)
-            msg = (d.get("choices") or [{}])[0].get("message") or {}
+            choice = (d.get("choices") or [{}])[0]
+            msg = choice.get("message") or {}
             out = (msg.get("content") or "").strip()
             if not out:
-                raise RuntimeError("risposta vuota")
+                if choice.get("finish_reason") == "length" and attempt == 1:
+                    # modello che ragiona (es. ERNIE): ha speso tutti i token nel ragionamento.
+                    # Si riprova una volta con il doppio dello spazio.
+                    print(f"risposta vuota: token esauriti nel ragionamento, riprovo con max_tokens={max_tokens * 2}",
+                          file=sys.stderr, flush=True)
+                    max_tokens *= 2
+                    body = json.dumps({**json.loads(body), "max_tokens": max_tokens}).encode()
+                    continue
+                raise RuntimeError(f"risposta vuota (finish_reason={choice.get('finish_reason')})")
             return out
         except urllib.error.HTTPError as e:
             detail = e.read()[:300].decode("utf-8", "replace")

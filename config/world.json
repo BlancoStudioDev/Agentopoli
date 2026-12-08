@@ -362,7 +362,7 @@
     "roof": "#d4a73c",
     "angle": 180,
     "radius": 34,
-    "active": false,
+    "active": true,
     "description": "La cupola di vetro del consiglio di revisione. Alla tavola rotonda siede il Gran Consiglio (Opus presidente, Gemini, DeepSeek), l'unico che vota; sui banchi dell'emiciclo i consigli minori, modelli gratuiti più deboli che fanno segnalazioni da verificare. Si convoca dicendo «usa il consiglio».",
     "titlePrefix": "Consiglio",
     "members": [
@@ -764,6 +764,7 @@
         "color": "#2f6bff",
         "accessory": "beret",
         "maxInputTokens": 60000,
+        "maxOutputTokens": 16000,
         "aliases": [
           "ernie",
           "ernie 5.5",
