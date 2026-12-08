@@ -12,6 +12,7 @@ API
   GET  /api/config            mondo (uffici, isole, consiglio)            pubblico
   GET  /api/state             stato attuale                               pubblico, ma anonimo senza login
   GET  /api/stream            stesso stato via Server-Sent Events
+  GET  /api/limits            limiti di modelli e provider                solo con login
   POST /api/login {password}  → cookie di sessione 30 giorni
   POST /api/logout
   POST /api/ingest            reporter remoti (Mac): Authorization: Bearer <token>
@@ -40,6 +41,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
 import collector  # noqa: E402
+import limits  # noqa: E402
 
 WEB = ROOT / "web"
 DATA = ROOT / "data"
@@ -409,6 +411,36 @@ class Launchpad:
         return n
 
 
+class Limits:
+    """Limiti dei provider e dei modelli, riletti al massimo una volta al minuto.
+
+    Le fonti (cache di T3, database di OmniRoute) cambiano lentamente: una copia in memoria
+    evita di interrogare il disco a ogni richiesta e tiene la risposta sotto i 50 ms.
+    """
+
+    TTL = 60.0
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.at = 0.0
+        self.data: dict | None = None
+
+    def get(self, cfg: dict) -> dict:
+        with self.lock:
+            if self.data is not None and time.time() - self.at < self.TTL:
+                return self.data
+            try:
+                data = limits.collect_limits(cfg)
+            except Exception as e:  # noqa: BLE001 — la pagina dei limiti non deve mai rompere il server
+                print("limiti illeggibili:", type(e).__name__, e, file=sys.stderr, flush=True)
+                if self.data is not None:
+                    return self.data
+                data = {"updatedAt": collector._iso(now_utc()), "providers": [], "models": [], "alerts": [
+                    {"level": "error", "provider": "", "text": "Limiti non leggibili: riprova tra poco."}]}
+            self.data, self.at = data, time.time()
+            return data
+
+
 class World:
     def __init__(self):
         self.lock = threading.Lock()
@@ -600,6 +632,7 @@ class World:
 
 WORLD: World
 SESSIONS: Sessions
+LIMITS = Limits()
 LOGIN_RL = RateLimit()
 STREAMS = threading.BoundedSemaphore(MAX_STREAMS)
 LOGIN_SLOTS = threading.BoundedSemaphore(4)
@@ -683,6 +716,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, {"authed": self.authed(), "passwordSet": AUTH_PATH.exists()})
         if path == "/api/state":
             return self.json(200, WORLD.full if self.authed() else WORLD.public)
+        if path == "/api/limits":
+            if not self.authed():
+                return self.json(401, {"error": "Accedi per vedere i limiti dei modelli."})
+            return self.json(200, LIMITS.get(WORLD.cfg))
         if path == "/api/stream":
             return self.stream()
         if path == "/healthz":

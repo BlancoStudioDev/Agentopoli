@@ -36,6 +36,7 @@ async function boot() {
   app.cfg = cfg;
   app.authed = !!me.authed;
   setLoginButton();
+  if (app.authed) loadLimits();
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(quality.dpr);
@@ -1063,6 +1064,132 @@ function renderLegend() {
   $('#legend').innerHTML = items.join('');
 }
 
+// ───────────────────────── limiti di modelli e provider ─────────────────────────
+
+const LIMIT_TONE = { ok: 'ok', warning: 'warn', exhausted: 'bad', error: 'bad', disabled: 'dim' };
+const LIMIT_FILTER_LABEL = { use: 'Da usare', avoid: 'Da evitare', all: 'Tutti' };
+let limitsData = null;
+let limitsAt = 0;
+let limitsFilter = 'use';
+let limitsAfterLogin = false;
+
+function shortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function limitMeter(label, value, tone, title) {
+  const v = Math.max(0, Math.min(100, Number(value) || 0));
+  return `<div class="meter ${tone}" title="${esc(title)}"><span>${esc(label)}</span><span class="track"><span class="fill" style="width:${v}%"></span></span><b>${Math.round(v)}%</b></div>`;
+}
+
+function providerMeter(w) {
+  const credits = w.id === 'credits';
+  const used = w.usedPercent == null ? 0 : w.usedPercent;
+  const left = w.remainingPercent == null ? Math.max(0, 100 - used) : w.remainingPercent;
+  const tone = w.isExhausted || left <= 10 ? 'bad' : left <= 30 ? 'warn' : 'ok';
+  const reset = w.resetsAt ? ` · si azzera ${shortDate(w.resetsAt)}` : '';
+  return limitMeter(w.label, left, tone, `${w.label}: ${Math.round(left)}% ancora disponibile${reset}`);
+}
+
+function limitProvider(p) {
+  const wins = (p.windows || []).map(providerMeter).join('');
+  return `<div class="prov">
+    <div class="prov-name"><span class="dot-status ${LIMIT_TONE[p.status] || 'dim'}"></span>${esc(p.label)}</div>
+    <div class="prov-sum">${wins ? '' : esc(p.summary || '')}</div>
+    ${wins ? `<div class="prov-wins">${wins}</div>` : ''}
+  </div>`;
+}
+
+function limitModel(m) {
+  const tone = LIMIT_TONE[m.status] || 'dim';
+  const meta = [];
+  if (m.maxInputTokens) meta.push(`contesto ${Math.round(m.maxInputTokens / 1000)}k token`);
+  if (m.calls24h) meta.push(`${m.calls24h} chiamate in 24h${m.errors24h ? ` · ${m.errors24h} errori` : ''}${m.rateLimits24h ? ` · ${m.rateLimits24h} limiti` : ''}`);
+  const left = m.remainingPercent == null ? null : m.remainingPercent;
+  const meter = left == null ? '' : limitMeter(
+    'quota', left,
+    left <= 10 ? 'bad' : left <= 30 ? 'warn' : 'ok',
+    `Quota ancora disponibile: ${Math.round(left)}%${m.resetsAt ? ` · si azzera ${shortDate(m.resetsAt)}` : ''}`,
+  );
+  return `<div class="model"><span class="dot-status ${tone}"></span><div class="model-main">
+    <div class="model-name">${esc(m.label)} <span class="pill ${m.recommended ? 'use' : 'avoid'}">${m.recommended ? 'usa' : 'evita'}</span> <span class="dim">${esc(m.providerLabel)}</span></div>
+    ${m.note ? `<div class="model-meta">${esc(m.note)}</div>` : ''}
+    ${meta.length ? `<div class="model-meta dim">${meta.join(' · ')}</div>` : ''}
+    ${meter}
+  </div></div>`;
+}
+
+function renderLimits() {
+  const box = $('#limits-body');
+  if (!limitsData) {
+    box.innerHTML = '<p class="muted">Leggo le quote dei provider…</p>';
+    return;
+  }
+  const d = limitsData;
+  const models = d.models || [];
+  const providers = (d.providers || []).filter((p) => p.enabled !== false && p.status !== 'disabled');
+  const use = models.filter((m) => m.recommended);
+  const avoid = models.filter((m) => !m.recommended);
+  const shown = limitsFilter === 'use' ? use : limitsFilter === 'avoid' ? avoid : models;
+
+  for (const b of document.querySelectorAll('.limits-filters .chip')) {
+    const f = b.dataset.filter;
+    const n = f === 'use' ? use.length : f === 'avoid' ? avoid.length : models.length;
+    b.textContent = `${LIMIT_FILTER_LABEL[f]} ${n}`;
+  }
+
+  let html = '';
+  html += '<p class="limits-hint">Le barre mostrano quanto resta: più sono corte, meno margine c\'è per lavorare.</p>';
+  if (d.alerts?.length) {
+    html += '<h3 class="limits-sec">Avvisi</h3>';
+    html += d.alerts.map((a) => `<div class="alert ${a.level === 'error' ? 'error' : 'warning'}"><span aria-hidden="true">${a.level === 'error' ? '⛔' : '⚠'}</span><span>${esc(a.text)}</span></div>`).join('');
+  }
+  html += `<h3 class="limits-sec">Provider <span class="dim">· ${providers.length}</span></h3>`;
+  html += providers.length ? providers.map(limitProvider).join('') : '<p class="muted">Nessun provider leggibile.</p>';
+  html += `<h3 class="limits-sec">Modelli <span class="dim">· ${use.length} da usare, ${avoid.length} da evitare</span></h3>`;
+  html += shown.length
+    ? shown.map(limitModel).join('')
+    : `<p class="muted">${limitsFilter === 'use' ? 'Nessun modello consigliato in questo momento: guarda i provider qui sopra.' : 'Niente da segnalare in questo filtro.'}</p>`;
+
+  const when = d.updatedAt ? new Date(d.updatedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+  $('#limits-updated').textContent = `${when ? `Letto alle ${when}` : 'Letto ora'} · si aggiorna ogni minuto`;
+  box.innerHTML = html;
+
+  const alerts = d.alerts || [];
+  const btn = $('#btn-limits');
+  btn.classList.toggle('has-alert', alerts.length > 0);
+  btn.classList.toggle('error', alerts.some((a) => a.level === 'error'));
+  btn.setAttribute('aria-label', alerts.length ? `Limiti di modelli e provider · ${alerts.length} avvisi` : 'Limiti di modelli e provider');
+}
+
+async function loadLimits(force = false) {
+  if (!app.authed) return false;
+  if (new URLSearchParams(location.search).has('demo')) { renderLimits(); return true; }
+  if (!force && limitsData && Date.now() - limitsAt < 30_000) { renderLimits(); return true; }
+  const box = $('#limits-body');
+  if (!limitsData) box.innerHTML = '<p class="muted">Leggo le quote dei provider…</p>';
+  try {
+    const r = await fetch('api/limits');
+    if (r.status === 401) {
+      app.authed = false;
+      setLoginButton();
+      box.innerHTML = '<p class="muted">La sessione è scaduta: accedi di nuovo per vedere i limiti.</p>';
+      return false;
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    limitsData = await r.json();
+    limitsAt = Date.now();
+    renderLimits();
+    return true;
+  } catch {
+    box.innerHTML = '<p class="muted">Non riesco a leggere i limiti in questo momento: riprova tra poco.</p>';
+    return false;
+  }
+}
+
 function select(pick, fly = false) {
   for (const p of app.people.values()) p.select(false);
   app.selected = pick;
@@ -1366,11 +1493,39 @@ function wireUi() {
   wireTooltips();
   setPanel(true);
 
+  // limiti di modelli e provider: si aprono dalla barra in alto, solo con l'accesso
+  const limitsDlg = $('#limits');
+  $('#btn-limits').addEventListener('click', () => {
+    if (limitsDlg.open) return limitsDlg.close();
+    if (!app.authed) {
+      toast('🔒 Accedi per vedere i limiti dei modelli');
+      limitsAfterLogin = true;
+      $('#login-error').textContent = '';
+      $('#login-pw').value = '';
+      $('#login').showModal();
+      return;
+    }
+    limitsDlg.showModal();
+    renderLimits();
+    loadLimits();
+  });
+  $('#limits-close').addEventListener('click', () => limitsDlg.close());
+  for (const b of document.querySelectorAll('.limits-filters .chip')) {
+    b.addEventListener('click', () => {
+      limitsFilter = b.dataset.filter;
+      for (const x of document.querySelectorAll('.limits-filters .chip')) x.setAttribute('aria-pressed', String(x === b));
+      renderLimits();
+    });
+  }
+  setInterval(() => { if (limitsDlg.open && app.authed) loadLimits(true); }, 60_000);
+
   const dlg = $('#login');
   $('#btn-login').addEventListener('click', async () => {
     if (app.authed) {
       await fetch('api/logout', { method: 'POST' });
       app.authed = false;
+      limitsData = null;
+      limitsAt = 0;
       setLoginButton();
       connect();
       toast('Sei uscito: i titoli dei compiti ora sono nascosti');
@@ -1380,7 +1535,7 @@ function wireUi() {
     $('#login-pw').value = '';
     dlg.showModal();
   });
-  $('#login-cancel').addEventListener('click', () => dlg.close());
+  $('#login-cancel').addEventListener('click', () => { limitsAfterLogin = false; dlg.close(); });
   $('#login-pw').addEventListener('input', () => { $('#login-error').textContent = ''; });
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1391,9 +1546,12 @@ function wireUi() {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { $('#login-error').textContent = j.error || 'Accesso non riuscito: riprova.'; return; }
       app.authed = true;
+      limitsData = null;
       setLoginButton();
       dlg.close();
       connect();
+      if (limitsAfterLogin) { limitsAfterLogin = false; limitsDlg.showModal(); }
+      loadLimits();
       toast('✅ Accesso fatto: ora vedi titoli e attività');
     } catch {
       $('#login-error').textContent = 'Il server non risponde: controlla la connessione e riprova.';
@@ -1409,6 +1567,7 @@ function wireUi() {
     if (e.key === 'n' || e.key === 'N') $('#btn-sky').click();
     if (e.key === 'g' || e.key === 'G') $('#btn-tour').click();
     if (e.key === 'a' || e.key === 'A') $('#btn-panel').click();
+    if (e.key === 'l' || e.key === 'L') $('#btn-limits').click();
   });
   setInterval(() => app.state && renderUi(), 30_000);
 }
@@ -1418,6 +1577,28 @@ function wireUi() {
 
 function startDemo() {
   app.authed = true;
+  limitsData = {
+    updatedAt: new Date().toISOString(),
+    alerts: [{ level: 'warning', provider: 'claudeAgent', text: 'Claude: settimanale al 92% (demo)' }],
+    providers: [
+      { id: 'claudeAgent', label: 'Claude', enabled: true, status: 'warning', summary: '', windows: [
+        { id: 'five_hour', label: 'sessione', usedPercent: 20, remainingPercent: 80, resetsAt: null, isExhausted: false },
+        { id: 'seven_day', label: 'settimanale', usedPercent: 92, remainingPercent: 8, resetsAt: null, isExhausted: false },
+      ] },
+      { id: 'antigravity', label: 'Gemini (Antigravity)', enabled: true, status: 'ok', summary: '2 account pronti', windows: [] },
+      { id: 'opencode', label: 'OpenCode', enabled: true, status: 'ok', summary: 'Limiti non disponibili', windows: [] },
+      { id: 'omniroute:xkiro', label: 'xKiro', enabled: true, status: 'ok', summary: '', windows: [
+        { id: 'free_daily', label: 'Quota giornaliera', usedPercent: 10, remainingPercent: 90, resetsAt: null, isExhausted: false },
+      ] },
+    ],
+    models: [
+      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'antigravity', providerLabel: 'Gemini (Antigravity)', status: 'ok', recommended: true, usedPercent: null, remainingPercent: null, resetsAt: null, maxInputTokens: 60000, calls24h: 3, errors24h: 0, rateLimits24h: 0, note: 'Revisione approfondita: correttezza, sicurezza, casi limite' },
+      { id: 'opencode/deepseek-v4.1-flash-free', label: 'DeepSeek V4.1 Flash', provider: 'opencode', providerLabel: 'OpenCode', status: 'ok', recommended: true, usedPercent: null, remainingPercent: null, resetsAt: null, maxInputTokens: 60000, calls24h: 12, errors24h: 0, rateLimits24h: 0, note: 'Seconda lettura indipendente, gratuita' },
+      { id: 'omniroute/xkiro/qwen/qwen3.8-max:free', label: 'Qwen 3.8 Max', provider: 'omniroute:xkiro', providerLabel: 'xKiro', status: 'ok', recommended: true, usedPercent: 10, remainingPercent: 90, resetsAt: null, maxInputTokens: 60000, calls24h: 4, errors24h: 0, rateLimits24h: 0, note: 'Programmazione, anche di sua iniziativa' },
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', provider: 'claudeAgent', providerLabel: 'Claude', status: 'exhausted', recommended: false, usedPercent: 92, remainingPercent: 8, resetsAt: null, maxInputTokens: 200000, calls24h: 8, errors24h: 1, rateLimits24h: 0, note: 'Quota settimanale quasi finita: riserva per i casi difficili' },
+    ],
+  };
+  limitsAt = Date.now();
   const titles = {
     legale: ['Trattato sull\'uso del ghiaccio del polo', 'Contratto di noleggio del rover', 'Privacy dei dati dei sensori'],
     seo: ['Segnale più forte verso la Terra', 'Sitemap del diario di bordo', 'Parole chiave per la missione Ares'],

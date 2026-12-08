@@ -119,6 +119,11 @@ Pubblicato con `sudo subdominio crea agenti --porta 8150`.
 
 - Legge `~/.t3/userdata/statev2.sqlite` di T3 Code **in sola lettura** ogni 2 s (`server/collector.py`).
 - `GET /api/state`, `GET /api/stream` (Server-Sent Events), `GET /api/config`.
+- `GET /api/limits` (solo con login): quote e stato di provider e modelli, con il consiglio «usa / evita».
+  Nasce da `server/limits.py`, che legge in sola lettura le cache di T3 Code (`~/.t3/caches`), il database
+  di OmniRoute (`~/.omniroute/storage.sqlite`) e `config/world.json`; la risposta resta in memoria per un
+  minuto. Nel mondo si apre dal pulsante col tachimetro in alto (tasto `L`) e si filtra tra «Da usare»,
+  «Da evitare» e «Tutti».
 - Login: `python3 server/agentopoli.py password` (hash scrypt in `data/auth.json`, chiude le sessioni).
   Cookie HttpOnly, Secure, SameSite=Strict, 30 giorni; 5 tentativi ogni 10 minuti per IP.
 - Reporter remoti: `python3 server/agentopoli.py token NOME` → `POST /api/ingest` con Bearer.
