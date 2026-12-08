@@ -46,6 +46,9 @@ OMNIROUTE_LABELS = {
     "kilo-gateway": "Kilo Gateway",
     "llm7": "LLM7",
     "ovhcloud": "OVHcloud",
+    "nvidia": "NVIDIA NIM",
+    "gemini": "Gemini (Google AI Studio)",
+    "openai-compatible-chat-gonkabroker": "Gonka Broker",
 }
 
 # Ordine di utilità: prima i provider principali, i disabilitati finiscono comunque in fondo.
