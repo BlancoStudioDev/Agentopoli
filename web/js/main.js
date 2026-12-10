@@ -1103,14 +1103,47 @@ function limitProvider(p) {
     <div class="prov-sum">${wins && !lines ? '' : esc(p.summary || '')}</div>
     ${wins ? `<div class="prov-wins">${wins}</div>` : ''}
     ${lines ? `<ul class="prov-lines">${lines}</ul>` : ''}
+    ${p.rules || p.nextResetAt ? `<p class="prov-rules">${esc(p.rules || '')}${p.nextResetAt && p.status !== 'exhausted' ? ` <span class="nowrap">Si azzera ${esc(shortDate(p.nextResetAt))}.</span>` : ''}</p>` : ''}
   </div>`;
 }
 
+const VERDICT = {
+  usa: { label: 'usa', cls: 'use' },
+  cautela: { label: 'con cautela', cls: 'warn' },
+  riserva: { label: 'solo di riserva', cls: 'reserve' },
+  no: { label: 'non usare', cls: 'avoid' },
+};
+
+function secs(ms) {
+  if (ms == null) return '?';
+  const s = ms / 1000;
+  return s < 10 ? `${s.toFixed(1).replace('.', ',')} s` : s < 120 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
+}
+
+function kTok(n) {
+  if (!n) return '';
+  return n >= 1e6 ? `${(n / 1e6).toLocaleString('it-IT', { maximumFractionDigits: 1 })}M` : `${Math.round(n / 1000)}k`;
+}
+
+function speedText(sp) {
+  if (!sp) return '';
+  if (sp.totalMs == null) return 'non ha mai risposto alla prova';
+  let t = `${sp.class}, ${secs(sp.totalMs)} per una domanda breve`;
+  if (sp.tokS) t += ` · ${Math.round(sp.tokS)} token/s`;
+  if (sp.thinks) t += ' · ragiona prima di rispondere';
+  return t;
+}
+
 function limitModel(m) {
-  const tone = LIMIT_TONE[m.status] || 'dim';
+  const v = VERDICT[m.verdict] || (m.recommended ? VERDICT.usa : VERDICT.no);
+  const tone = m.verdict === 'usa' ? 'ok' : m.verdict === 'cautela' ? 'warn' : m.verdict ? 'bad' : (LIMIT_TONE[m.status] || 'dim');
   const meta = [];
-  if (m.maxInputTokens) meta.push(`contesto ${Math.round(m.maxInputTokens / 1000)}k token`);
-  if (m.calls24h) meta.push(`${m.calls24h} chiamate in 24h${m.errors24h ? ` · ${m.errors24h} errori` : ''}${m.rateLimits24h ? ` · ${m.rateLimits24h} limiti` : ''}`);
+  if (m.requestCap) meta.push(`massimo ~${kTok(m.requestCap)} token a richiesta`);
+  else if (m.context) meta.push(`contesto ${kTok(m.context)} token${m.maxInputTokens ? ` (gliene diamo ${kTok(m.maxInputTokens)})` : ''}`);
+  else if (m.maxInputTokens) meta.push(`gli diamo fino a ${kTok(m.maxInputTokens)} token`);
+  if (m.traffic?.calls) meta.push(`lavori veri in ${m.traffic.days} giorni: ${m.traffic.ok}/${m.traffic.calls} riusciti${m.traffic.medianMs ? `, di solito ${secs(m.traffic.medianMs)}` : ''}`);
+  const speed = speedText(m.speed);
+  const reasons = (m.verdictReasons || []).filter((r) => !/^velocità non ancora/.test(r) && !/^richieste piccole/.test(r) && !/^lavori veri/.test(r));
   const left = m.remainingPercent == null ? null : m.remainingPercent;
   const meter = left == null ? '' : limitMeter(
     'quota', left,
@@ -1118,8 +1151,9 @@ function limitModel(m) {
     `Quota ancora disponibile: ${Math.round(left)}%${m.resetsAt ? ` · si azzera ${shortDate(m.resetsAt)}` : ''}`,
   );
   return `<div class="model"><span class="dot-status ${tone}"></span><div class="model-main">
-    <div class="model-name">${esc(m.label)} <span class="pill ${m.recommended ? 'use' : 'avoid'}">${m.recommended ? 'usa' : 'evita'}</span> <span class="dim">${esc(m.providerLabel)}</span></div>
-    ${m.note ? `<div class="model-meta">${esc(m.note)}</div>` : ''}
+    <div class="model-name">${esc(m.label)} <span class="pill ${v.cls}">${v.label}</span> <span class="dim">${esc(m.providerLabel)}</span></div>
+    ${reasons.length ? `<div class="model-meta">${esc(reasons.join(' · '))}</div>` : m.note ? `<div class="model-meta">${esc(m.note)}</div>` : ''}
+    ${speed ? `<div class="model-meta">Velocità: ${esc(speed)}${m.speed?.lastAt ? ` <span class="dim">· provato ${esc(shortDate(m.speed.lastAt))}</span>` : ''}</div>` : ''}
     ${meta.length ? `<div class="model-meta dim">${meta.join(' · ')}</div>` : ''}
     ${meter}
   </div></div>`;
@@ -1145,7 +1179,7 @@ function renderLimits() {
   }
 
   let html = '';
-  html += '<p class="limits-hint">Le barre mostrano quanto resta: più sono corte, meno margine c\'è per lavorare.</p>';
+  html += '<p class="limits-hint">Ogni modello riceve ogni tanto la stessa domanda breve: da lì vengono la velocità e il verdetto, insieme alle quote e a come sono andati i lavori veri degli ultimi 7 giorni. Le barre mostrano quanto resta.</p>';
   if (d.alerts?.length) {
     html += '<h3 class="limits-sec">Avvisi</h3>';
     html += d.alerts.map((a) => `<div class="alert ${a.level === 'error' ? 'error' : 'warning'}"><span aria-hidden="true">${a.level === 'error' ? '⛔' : '⚠'}</span><span>${esc(a.text)}</span></div>`).join('');
@@ -1590,14 +1624,16 @@ function startDemo() {
       ] },
       { id: 'antigravity', label: 'Gemini (Antigravity)', enabled: true, status: 'warning', summary: '1 account su 2 disponibili', windows: [], lines: [{ label: 'Account 1', text: "Quota dell'account esaurita · torna 13/12 11:29", tone: 'bad' }, { label: 'Account 2', text: 'Disponibile', tone: 'ok' }] },
       { id: 'opencode', label: 'OpenCode', enabled: true, status: 'exhausted', summary: 'Quota gratuita esaurita · dalle 08/12 14:55', windows: [], lines: [{ label: 'deepseek-v4.1-flash-free', text: 'Quota gratuita esaurita · dalle 08/12 14:55 · ritorno non indicato', tone: 'bad' }] },
-      { id: 'omniroute:xkiro', label: 'xKiro', enabled: true, status: 'ok', summary: '', windows: [
+      { id: 'omniroute:xkiro', label: 'xKiro', enabled: true, status: 'ok', summary: '', rules: 'Quota giornaliera di token sui modelli gratuiti; quando finisce risponde 429 fino all\'azzeramento del giorno dopo.', nextResetAt: new Date(Date.now() + 5 * 3600e3).toISOString(), windows: [
         { id: 'free_daily', label: 'Quota giornaliera', usedPercent: 10, remainingPercent: 90, resetsAt: null, isExhausted: false },
       ] },
     ],
     models: [
       { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'antigravity', providerLabel: 'Gemini (Antigravity)', status: 'ok', recommended: true, usedPercent: null, remainingPercent: null, resetsAt: null, maxInputTokens: 60000, calls24h: 3, errors24h: 0, rateLimits24h: 0, note: 'Revisione approfondita: correttezza, sicurezza, casi limite' },
-      { id: 'opencode/deepseek-v4.1-flash-free', label: 'DeepSeek V4.1 Flash', provider: 'opencode', providerLabel: 'OpenCode', status: 'ok', recommended: true, usedPercent: null, remainingPercent: null, resetsAt: null, maxInputTokens: 60000, calls24h: 12, errors24h: 0, rateLimits24h: 0, note: 'Seconda lettura indipendente, gratuita' },
+      { id: 'opencode/deepseek-v4.1-flash-free', label: 'DeepSeek V4.1 Flash', provider: 'opencode', providerLabel: 'OpenCode', status: 'ok', recommended: true, usedPercent: null, remainingPercent: null, resetsAt: null, maxInputTokens: 60000, calls24h: 12, errors24h: 0, rateLimits24h: 0, note: 'Seconda lettura indipendente, gratuita', verdict: 'usa', verdictReasons: [], speed: { class: 'veloce', totalMs: 4100, tokS: 11.2, lastAt: new Date().toISOString(), lastOk: true, okRecent: 2, nRecent: 2 } },
       { id: 'omniroute/xkiro/qwen/qwen3.8-max:free', label: 'Qwen 3.8 Max', provider: 'omniroute:xkiro', providerLabel: 'xKiro', status: 'ok', recommended: true, usedPercent: 10, remainingPercent: 90, resetsAt: null, maxInputTokens: 60000, calls24h: 4, errors24h: 0, rateLimits24h: 0, note: 'Programmazione, anche di sua iniziativa' },
+      { id: 'omniroute/runcrate/zai-org/GLM-5.3', ids: ['glm'], label: 'GLM 5.3', provider: 'omniroute:runcrate', providerLabel: 'Runcrate', status: 'ok', recommended: false, verdict: 'riserva', verdictReasons: ['nei lavori veri risponde 17 volte su 216'], context: 1048576, maxInputTokens: 60000, speed: { class: 'veloce', totalMs: 4700, ttftMs: 1100, tokS: 101.7, thinks: true, lastAt: new Date().toISOString(), lastOk: true, okRecent: 1, nRecent: 1 }, traffic: { calls: 216, ok: 17, medianMs: 5600, days: 7 }, calls24h: 0, errors24h: 0, rateLimits24h: 0, note: '' },
+      { id: 'omniroute/groq/openai/gpt-oss-120b', ids: ['gpt-oss'], label: 'GPT-OSS 120B', provider: 'omniroute:groq', providerLabel: 'Groq', status: 'ok', recommended: true, verdict: 'cautela', verdictReasons: ['nei lavori veri risponde 9 volte su 14', 'richieste piccole: massimo ~8k token a richiesta'], requestCap: 8000, speed: { class: 'fulmineo', totalMs: 900, tokS: 380, lastAt: new Date().toISOString(), lastOk: true, okRecent: 3, nRecent: 3 }, traffic: { calls: 14, ok: 9, medianMs: 3300, days: 7 }, calls24h: 0, errors24h: 0, rateLimits24h: 0, note: '' },
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', provider: 'claudeAgent', providerLabel: 'Claude', status: 'exhausted', recommended: false, usedPercent: 92, remainingPercent: 8, resetsAt: null, maxInputTokens: 200000, calls24h: 8, errors24h: 1, rateLimits24h: 0, note: 'Quota settimanale quasi finita: riserva per i casi difficili' },
     ],
   };

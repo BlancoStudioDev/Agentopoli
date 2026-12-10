@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from server.limits import collect_limits  # noqa: E402
+from server import limits, sonda  # noqa: E402
 
 NOW = datetime(2026, 12, 8, 14, 0, tzinfo=timezone.utc)
 FORBIDDEN_KEYS = {
@@ -287,12 +288,14 @@ class LimitsTest(unittest.TestCase):
 
         provider_keys = {
             "id", "label", "group", "enabled", "status", "summary",
-            "checkedAt", "windows", "rateLimitedUntil", "lines",
+            "checkedAt", "windows", "rateLimitedUntil", "lines", "rules", "nextResetAt",
         }
         model_keys = {
             "id", "label", "provider", "providerLabel", "status", "recommended",
             "usedPercent", "remainingPercent", "resetsAt", "maxInputTokens",
             "calls24h", "errors24h", "rateLimits24h", "note",
+            "ids", "context", "requestCap", "speed", "traffic", "rules", "nextResetAt",
+            "verdict", "verdictReasons",
         }
         for provider in self.result["providers"]:
             self.assertEqual(set(provider), provider_keys)
@@ -308,6 +311,7 @@ class LimitsTest(unittest.TestCase):
             self.assertIsInstance(model["maxInputTokens"], (int, type(None)))
             self.assertIsInstance(model["calls24h"], int)
             self.assertIsInstance(model["recommended"], bool)
+            self.assertIn(model["verdict"], ("usa", "cautela", "riserva", "no"))
 
     def test_claude_near_weekly_limit(self) -> None:
         claude = self.providers["claudeAgent"]
@@ -524,6 +528,79 @@ class LiveLimitsTest(unittest.TestCase):
             gem = next(m for m in result["models"] if m["provider"] == "antigravity")
             self.assertFalse(gem["recommended"])
             self.assertNotIn("omniroute:xkiro", {k for k, p in prov.items() if p["lines"]})
+
+
+class SondaVerdictTest(unittest.TestCase):
+    """Sonda: classificazione degli errori, ritorno dagli errori, verdetti."""
+
+    def test_classify(self) -> None:
+        self.assertEqual(sonda.classify(404, "This model is unavailable for free."), "gone")
+        self.assertEqual(sonda.classify(429, "You've reached today's free-model token quota."), "exhausted")
+        self.assertEqual(sonda.classify(529, "Free capacity is full right now."), "throttled")
+        self.assertEqual(sonda.classify(429, "Too Many Requests"), "throttled")
+        self.assertEqual(sonda.classify(None, "[521]: Provider error"), "down")
+
+    def test_reset_from_error(self) -> None:
+        at = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
+        self.assertEqual(sonda.reset_from_error("Please retry in 3600 seconds.", at), "2026-12-10T09:00:00Z")
+        self.assertEqual(sonda.reset_from_error("Please try again in 1m30s", at), "2026-12-10T08:01:30Z")
+        self.assertIsNone(sonda.reset_from_error("Too Many Requests", at))
+
+    def test_due(self) -> None:
+        now = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
+        t = {"omni": "xkiro"}
+        self.assertTrue(sonda.due(t, [], now))
+        self.assertFalse(sonda.due(t, [{"ok": True, "at": "2026-12-10T07:00:00Z"}], now))
+        self.assertTrue(sonda.due(t, [{"ok": True, "at": "2026-12-10T04:00:00Z"}], now))
+        self.assertTrue(sonda.due(t, [{"ok": False, "at": "2026-12-10T07:00:00Z"}], now))
+        # quota finita con ritorno noto: non si riprova prima
+        self.assertFalse(sonda.due(t, [{"ok": False, "at": "2026-12-10T07:00:00Z", "resetsAt": "2026-12-11T00:00:00Z"}], now))
+
+    def _m(self, **kw):
+        m = {"status": "ok", "provider": "omniroute:x", "usedPercent": None, "note": "", "calls24h": 0, "errors24h": 0}
+        m.update(kw)
+        return m
+
+    def _p(self, **kw):
+        p = {"lastOk": True, "lastKind": "ok", "lastError": None, "okRecent": 3, "nRecent": 3, "totalMs": 2000}
+        p.update(kw)
+        return p
+
+    def test_verdicts(self) -> None:
+        v = lambda *a, **k: limits._verdict(*a, **k)[0]  # noqa: E731
+        self.assertEqual(v(self._m(), self._p(), None, None), "usa")
+        self.assertEqual(v(self._m(status="exhausted", note="Quota esaurita"), self._p(), None, None), "no")
+        self.assertEqual(v(self._m(), self._p(lastOk=False, lastKind="gone", okRecent=2), None, None), "no")
+        self.assertEqual(v(self._m(), self._p(lastOk=False, lastKind="down", okRecent=0, nRecent=2), None, None), "no")
+        self.assertEqual(v(self._m(), self._p(totalMs=120_000), None, None), "riserva")
+        self.assertEqual(v(self._m(), self._p(totalMs=45_000), None, None), "cautela")
+        self.assertEqual(v(self._m(usedPercent=85.0), self._p(), None, None), "cautela")
+        self.assertEqual(v(self._m(usedPercent=95.0), self._p(), None, None), "riserva")
+        # pochi successi nei lavori veri: riserva, a meno che le ultime prove vadano
+        bad = {"calls": 216, "ok": 17, "medianMs": 5000}
+        self.assertEqual(v(self._m(), self._p(okRecent=1, nRecent=1), bad, None), "riserva")
+        self.assertEqual(v(self._m(), self._p(okRecent=3, nRecent=3), bad, None), "cautela")
+        level, reasons = limits._verdict(self._m(), self._p(), None, 8000)
+        self.assertEqual(level, "usa")
+        self.assertTrue(any("richieste piccole" in r for r in reasons))
+
+    def test_probe_limits_become_live(self) -> None:
+        probes = {"omniroute/xkiro/qwen/qwen3.8-max:free": [
+            {"ok": True, "at": "2026-12-09T10:00:00Z"},
+            {"ok": False, "kind": "exhausted", "at": "2026-12-10T07:00:00Z", "error": "today's free-model token quota"},
+        ]}
+        fails, oks = limits._probe_limits(probes)
+        self.assertEqual(len(fails), 1)
+        self.assertEqual(fails[0]["kind"], "exhausted")
+        self.assertEqual(oks[("opencode", "omniroute/xkiro/qwen/qwen3.8-max:free")], "2026-12-09T10:00:00Z")
+
+    def test_next_reset(self) -> None:
+        now = datetime(2026, 12, 10, 8, 30, tzinfo=timezone.utc)   # giovedì
+        self.assertEqual(limits._next_reset("daily-utc", now), "2026-12-11T00:00:00Z")
+        self.assertEqual(limits._next_reset("weekly-mon", now), "2026-12-14T00:00:00Z")
+        self.assertEqual(limits._next_reset("monthly", now), "2027-01-01T00:00:00Z")
+        self.assertEqual(limits._next_reset("daily-pt", now), "2026-12-11T08:00:00Z")
+        self.assertIsNone(limits._next_reset("none", now))
 
 
 if __name__ == "__main__":

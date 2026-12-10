@@ -21,6 +21,15 @@ Sono modelli gratuiti collegati tramite OmniRoute sul server. Sono più deboli d
 
 L'elenco vero è in `crew.members` di `~/code/agentopoli/config/world.json` (sul Mac `~/.agentopoli/config/world.json`), con nomi, alias e modelli.
 
+## Prima di chiamare: guarda gli strumenti
+
+Prima di affidare un lavoro a un modello, anche a Qwen 3.8 Max, GLM 5.3 o DeepSeek, guarda se adesso conviene:
+
+    python3 ~/code/agentopoli/server/strumenti.py            # tutti, divisi per verdetto
+    python3 ~/code/agentopoli/server/strumenti.py --chi glm  # uno nel dettaglio
+
+Verdetti: **usa** · **cautela** (quota quasi finita, lento o a volte non risponde: leggi il motivo) · **riserva** (solo se non c'è altro) · **no** (quota finita, ritirato o giù: non chiamarlo, c'è scritto quando torna). La velocità è misurata davvero dalla sonda, che manda ogni qualche ora la stessa domanda breve a tutti. «Lavori veri» sono le chiamate degli ultimi 7 giorni. Se il modello che volevi è «no» o «riserva», scegline uno «usa» con lo stesso compito adatto: per programmare l'ordine è GLM 5.3 → Qwen 3.8 Max → DeepSeek. Dillo a Tommaso. `consulto.py` rifiuta da solo i modelli «no» (codice 5).
+
 ## Chi c'è
 
 | id | nome | come lavora | bravo in |

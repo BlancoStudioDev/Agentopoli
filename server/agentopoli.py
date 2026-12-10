@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
 import collector  # noqa: E402
 import limits  # noqa: E402
+import sonda  # noqa: E402
 
 WEB = ROOT / "web"
 DATA = ROOT / "data"
@@ -873,6 +874,8 @@ def cmd_serve(a):
     WORLD.poll_local()
     WORLD.rebuild()
     threading.Thread(target=WORLD.loop, daemon=True).start()
+    if not os.environ.get("AGENTOPOLI_NO_SONDA"):
+        sonda.Prober().start()   # misura velocità e disponibilità dei modelli, uno alla volta
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     print(f"Agentopoli su http://{a.host}:{a.port}", flush=True)

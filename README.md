@@ -111,6 +111,18 @@ rivede sempre un modello più forte prima dell'uso:
 Il consulto scrive un file in `data/consulti/`: il server lo legge e l'astronauta lavora nel mondo
 mentre il modello risponde. La chiave di OmniRoute viene letta da `~/.config/omniroute/opencode-key`.
 
+## Limiti, velocità e verdetti dei modelli
+
+La scheda «Limiti e modelli» (tasto in alto, solo con l'accesso) e il comando `python3 server/strumenti.py` dicono, per ogni modello del Consiglio e dell'equipaggio, se adesso conviene usarlo:
+
+- **usa** · **cautela** (quota quasi finita, lento, a volte non risponde) · **riserva** (solo se non c'è altro) · **no** (quota finita, ritirato o giù, con il momento del ritorno quando si sa);
+- **velocità vera**: la sonda (`server/sonda.py`, dentro il server) manda a ogni modello la stessa domanda breve ogni 3 ore (6 per Runcrate e AI Studio, 12 per Cohere; dopo un errore riprova entro 45 minuti, e mai prima del ritorno dichiarato). Misura prima risposta, tempo totale e token al secondo; i risultati stanno in `data/sonde.json`;
+- **lavori veri**: quante chiamate sono riuscite negli ultimi 7 giorni in OmniRoute e quanto ci mettono di solito;
+- **contesto**: finestra del modello, quanto testo gli diamo nei consulti e, per Groq, il tetto per richiesta;
+- **regole dei provider** (`config/provider_facts.json`): quote dichiarate e quando si azzerano (mezzanotte UTC, ora del Pacifico, lunedì, inizio mese).
+
+`consulto.py` rifiuta da solo un modello col verdetto «no» (codice 5, `--forza` per chiamarlo lo stesso). Le skill `consiglio` ed `equipaggio` chiedono al presidente di guardare `strumenti.py` prima di convocare.
+
 ## Server
 
 `server/agentopoli.py` (solo libreria standard Python) su 127.0.0.1:8150, servizio utente

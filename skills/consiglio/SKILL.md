@@ -32,6 +32,21 @@ Regole:
 - «usa il consiglio minore», «la commissione Qwen», «i cadetti», «la commissione Lampo» → solo quelle commissioni. Tu fai comunque la tua revisione, verifichi e decidi.
 - Tommaso può aggiungere o togliere membri per nome: fai come dice.
 
+## Prima di convocare: guarda gli strumenti
+
+Un modello con la quota finita, giù o lentissimo non va chiamato: fa solo perdere tempo alla seduta. Prima di convocare lancia
+
+    python3 ~/code/agentopoli/server/strumenti.py
+
+(sul Mac: `ssh blancostudio 'python3 ~/code/agentopoli/server/strumenti.py'`). Per ogni membro dice il verdetto e il perché, la velocità misurata, il contesto, la quota e quando si azzera o torna:
+
+- **usa**: convocalo normalmente;
+- **cautela**: convocalo, ma tieni conto del motivo. Se la quota sta per finire, mandagli solo i file toccati. Se è lento, non aspettarlo oltre il necessario. Se a volte non risponde, prevedi la riserva;
+- **riserva**: solo se senza di lui il seggio resta vuoto. Per DeepSeek c'è Token Harbor; per GLM 5.3 si vota senza;
+- **no**: non convocarlo. Scrivi nelle presenze «assente: <motivo>, torna <quando>».
+
+Il contesto conta: alla Commissione Lampo (Groq) non si manda più di quanto c'è scritto in «max …/rich.». `consulto.py` si rifiuta da solo di chiamare un modello col verdetto «no» (codice 5): non forzarlo con `--forza` se non te lo chiede Tommaso.
+
 ## Come si convoca ogni membro
 
 Prima di tutto chiama una volta `orchestrator_capabilities` (tool T3, caricalo con ToolSearch se serve).
@@ -60,7 +75,7 @@ Se DeepSeek di OpenCode non risponde (quota, errore), rilancia lo stesso compito
 
 **Sul Mac**: OmniRoute gira solo su blancoserver. I consulti si lanciano con `ssh blancostudio 'python3 ~/code/agentopoli/server/consulto.py --chi <id> --titolo "…"' < fascicolo.md`. Se `orchestrator_capabilities` del Mac non elenca i modelli `omniroute/...`, passa a `delegate_task` l'`environmentId` di blancoserver preso da `t3_environment_links`. Se non c'è, la commissione è assente: scrivilo nel verdetto.
 
-Se un membro non è disponibile (provider spento, crediti finiti, errore), vai avanti con gli altri e segnalalo nelle presenze.
+Se un membro non è disponibile (provider spento, crediti finiti, errore, verdetto «no» in `strumenti.py`), vai avanti con gli altri e segnalalo nelle presenze con il motivo e quando torna.
 
 ## Procedura
 

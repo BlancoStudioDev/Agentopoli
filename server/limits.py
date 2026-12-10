@@ -5,7 +5,13 @@ Legge, sempre in sola lettura:
   * le cache dei provider di T3 Code (`~/.t3/caches/*.json`);
   * il database di OmniRoute (`~/.omniroute/storage.sqlite`): connessioni, quote e chiamate
     delle ultime 24 ore;
-  * la configurazione del mondo (`config/world.json`), per nomi, ruoli e limiti di contesto.
+  * la configurazione del mondo (`config/world.json`), per nomi, ruoli e limiti di contesto;
+  * le regole dichiarate dei provider (`config/provider_facts.json`): quote e quando si azzerano;
+  * le misure della sonda (`data/sonde.json`, vedi sonda.py): velocità vera e disponibilità;
+  * il traffico vero degli ultimi 7 giorni in OmniRoute: quante volte un modello risponde davvero.
+
+Per ogni modello calcola un verdetto per chi deve scegliere (il presidente del Consiglio, gli agenti):
+usa · cautela · riserva (solo se non c'è altro) · no, con i motivi.
 
 Restituisce un dizionario pronto per la UI (JSON) con `providers`, `models` e `alerts`.
 Non espone mai segreti: chiavi, token, email e URL non entrano nell'output. Solo libreria standard.
@@ -17,6 +23,16 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # pragma: no cover
+    ZoneInfo = None
+
+try:
+    import sonda
+except ImportError:  # importato come server.limits
+    from . import sonda
 
 __all__ = ["collect_limits"]
 
@@ -797,6 +813,7 @@ def _raw_model(
         "maxInputTokens": max_input_tokens,
         "role": role,
         "omniProvider": omni_provider,
+        "ids": [],
     }
 
 
@@ -815,10 +832,11 @@ def _model_from_member(member: dict, known_omni: set[str]) -> dict:
         or hint == "omniroute"
         or (hint not in ("opencode", "claudeAgent", "antigravity") and first in known_omni)
     )
+    mid = str(member.get("id") or "")
     if is_omni:
         provider = _omni_provider_of(model, hint, known_omni)
         base = _base_model(model, provider)
-        return _raw_model(
+        return _with_ids(_raw_model(
             f"omniroute/{provider}/{base}",
             label,
             f"omniroute:{provider}",
@@ -826,10 +844,16 @@ def _model_from_member(member: dict, known_omni: set[str]) -> dict:
             max_tokens,
             role,
             provider,
-        )
+        ), mid)
 
     pid = hint if hint in ("claudeAgent", "antigravity", "opencode") else "opencode"
-    return _raw_model(model, label, pid, model, max_tokens, role)
+    return _with_ids(_raw_model(model, label, pid, model, max_tokens, role), mid)
+
+
+def _with_ids(raw: dict, mid: str) -> dict:
+    if mid:
+        raw["ids"] = [mid]
+    return raw
 
 
 def _add_raw(raws: list[dict], index: dict[str, dict], raw: dict) -> None:
@@ -843,6 +867,9 @@ def _add_raw(raws: list[dict], index: dict[str, dict], raw: dict) -> None:
         existing["maxInputTokens"] = raw["maxInputTokens"]
     if not existing.get("role") and raw.get("role"):
         existing["role"] = raw["role"]
+    for mid in raw.get("ids") or []:
+        if mid not in existing["ids"]:
+            existing["ids"].append(mid)
 
 
 def _default_catalog_model(catalog: list[dict], pid: str) -> dict | None:
@@ -1158,12 +1185,223 @@ def _apply_live_limits(providers: list[dict], active: list[dict], antigravity_ac
     return per_model
 
 
+
+# ───────────────────────── velocità, contesto, regole e verdetto ─────────────────────────
+
+ROOT = Path(__file__).resolve().parent.parent
+TRAFFIC_DAYS = 7
+VERDICT_RANK = {"usa": 0, "cautela": 1, "riserva": 2, "no": 3}
+VERDICT_ORDER = ("usa", "cautela", "riserva", "no")
+KIND_TEXT = {
+    "throttled": "troppe richieste o capacità piena", "timeout": "nessuna risposta in tempo",
+    "exhausted": "quota esaurita", "odd": "risposta sbagliata", "down": "il provider non risponde",
+    "gone": "modello ritirato o non più gratuito", "auth": "chiave rifiutata",
+}
+
+
+def _load_facts(path: Path) -> dict:
+    data = _read_json(path) or {}
+    provs = data.get("providers")
+    return provs if isinstance(provs, dict) else {}
+
+
+def _next_reset(kind: str | None, now: datetime) -> str | None:
+    """Prossimo azzeramento per le regole fisse; None se il provider non ne ha uno noto."""
+    if kind == "daily-utc":
+        d = (now.astimezone(timezone.utc) + timedelta(days=1)).date()
+        return _iso(datetime(d.year, d.month, d.day, tzinfo=timezone.utc))
+    if kind == "daily-pt" and ZoneInfo is not None:
+        tz = ZoneInfo("America/Los_Angeles")
+        d = (now.astimezone(tz) + timedelta(days=1)).date()
+        return _iso(datetime(d.year, d.month, d.day, tzinfo=tz))
+    if kind == "weekly-mon":
+        u = now.astimezone(timezone.utc)
+        days = (7 - u.weekday()) % 7 or 7
+        d = (u + timedelta(days=days)).date()
+        return _iso(datetime(d.year, d.month, d.day, tzinfo=timezone.utc))
+    if kind == "monthly":
+        u = now.astimezone(timezone.utc)
+        y, m = (u.year + 1, 1) if u.month == 12 else (u.year, u.month + 1)
+        return _iso(datetime(y, m, 1, tzinfo=timezone.utc))
+    return None
+
+
+def _read_traffic(path: Path, now: datetime) -> dict:
+    """Chiamate vere degli ultimi giorni per (provider, modello): quante, quante riuscite, durata tipica."""
+    out: dict[tuple, dict] = {}
+    conn = _open_db(path)
+    if conn is None:
+        return out
+    cutoff = (now - timedelta(days=TRAFFIC_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        for provider, model, status, duration in _rows(conn, """
+            SELECT provider, model, status, duration FROM call_logs
+            WHERE path LIKE '/v1/%' AND model IS NOT NULL AND model <> 'connection-test'
+              AND datetime(timestamp) >= datetime(?)""", (cutoff,)):
+            provider = (provider or "").strip().lower()
+            base = _base_model(model or "", provider).lower()
+            if not provider or not base:
+                continue
+            st = out.setdefault((provider, base), {"calls": 0, "ok": 0, "aborted": 0, "_d": []})
+            code = int(_num(status) or 0)
+            if code == 499:       # interrotte dal cliente: non dicono nulla sul provider
+                st["aborted"] += 1
+                continue
+            st["calls"] += 1
+            if code == 200:
+                st["ok"] += 1
+                if duration:
+                    st["_d"].append(float(duration))
+    finally:
+        conn.close()
+    for st in out.values():
+        st["medianMs"] = sonda.median(st.pop("_d"))
+    return out
+
+
+def _norm_base(base: str) -> str:
+    b = (base or "").lower()
+    if b.endswith(":free"):
+        b = b[:-5]
+    return b.rsplit("/", 1)[-1]
+
+
+def _read_contexts(omni_db: Path, opencode_cfg: Path) -> dict:
+    """Finestra di contesto per modello: prima la configurazione di OpenCode, poi il catalogo di OmniRoute."""
+    out: dict[str, int] = {}
+    conn = _open_db(omni_db)
+    if conn is not None:
+        try:
+            for mid, ctx in _rows(conn, "SELECT model_id, limit_context FROM model_capabilities WHERE limit_context > 0"):
+                key = _norm_base(mid or "")
+                # la variante :free spesso ha un contesto diverso: vale il più piccolo, per prudenza
+                if key and (key not in out or int(ctx) < out[key]):
+                    out[key] = int(ctx)
+        finally:
+            conn.close()
+    try:
+        text = opencode_cfg.read_text()
+        text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+        cfg = json.loads(text)
+        for prov, block in (cfg.get("provider") or {}).items():
+            for mid, spec in (block.get("models") or {}).items():
+                ctx = ((spec or {}).get("limit") or {}).get("context")
+                if ctx:
+                    out[_norm_base(mid)] = int(ctx)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def _probe_limits(probes: dict) -> tuple[list[dict], dict]:
+    """Ultima prova della sonda come limite attivo (quota finita, capacità piena) o come risposta riuscita."""
+    failures, ok = [], {}
+    for key, hist in (probes or {}).items():
+        if not hist:
+            continue
+        last = hist[-1]
+        oks = [h for h in hist if h.get("ok")]
+        if oks:
+            ok[("opencode", key)] = oks[-1]["at"]
+        if not last.get("ok") and last.get("kind") in ("exhausted", "throttled"):
+            kind = last["kind"]
+            reason = _failure_reason({"message": last.get("error") or ""}, kind)
+            failures.append({"at": last["at"], "instance": "opencode", "model": key, "kind": kind,
+                             "reason": reason, "resetsAt": last.get("resetsAt")})
+    return failures, ok
+
+
+def _secs(ms) -> str:
+    if ms is None:
+        return "?"
+    s = ms / 1000
+    return f"{s:.1f} s" if s < 10 else f"{round(s)} s" if s < 120 else f"{round(s / 60)} min"
+
+
+def _ctx_text(n: int | None) -> str:
+    if not n:
+        return "?"
+    return f"{round(n / 1_000_000, 1):g}M" if n >= 1_000_000 else f"{round(n / 1000)}k"
+
+
+def _verdict(model: dict, probe: dict | None, traffic: dict | None, request_cap: int | None) -> tuple[str, list[str]]:
+    """usa · cautela · riserva · no, con i motivi in ordine di importanza."""
+    level = "usa"
+    reasons: list[str] = []
+
+    def at_least(lv: str, why: str) -> None:
+        nonlocal level
+        if VERDICT_RANK[lv] > VERDICT_RANK[level]:
+            level = lv
+        reasons.append(why)
+
+    status = model["status"]
+    if status == "disabled":
+        at_least("no", "provider disabilitato")
+    elif status == "exhausted":
+        at_least("no", (model.get("note") or "quota esaurita").split(" — ")[0])
+    elif status == "error":
+        calls, errs = model.get("calls24h") or 0, model.get("errors24h") or 0
+        at_least("no", f"{errs} errori su {calls} chiamate nelle ultime 24 ore" if calls else "provider in errore")
+
+    if probe:
+        kind = probe.get("lastKind")
+        if not probe["lastOk"] and kind == "gone":
+            at_least("no", f"non più disponibile: {probe.get('lastError') or kind}")
+        elif not probe["lastOk"] and kind == "auth":
+            at_least("no", "chiave rifiutata dal provider")
+        elif probe["nRecent"] >= 2 and probe["okRecent"] == 0:
+            at_least("no", f"non ha risposto a nessuna delle ultime {probe['nRecent']} prove ({KIND_TEXT.get(probe.get('lastKind'), 'errore')})")
+        elif not probe["lastOk"] and probe["okRecent"] == 0 and kind in ("down", "timeout"):
+            at_least("no", "ultima prova: " + KIND_TEXT.get(kind, kind) + (f" (errore {re.search(r'errore (\d{3})', probe.get('lastError') or '').group(1)})" if re.search(r"errore (\d{3})", probe.get("lastError") or "") else ""))
+        elif not probe["lastOk"]:
+            why = "ultima prova: " + KIND_TEXT.get(kind, kind or "errore")
+            code = re.search(r"\berrore (\d{3})", probe.get("lastError") or "")
+            if kind == "down" and code:
+                why += f" (errore {code.group(1)})"
+            fails = probe["nRecent"] - probe["okRecent"]
+            at_least("riserva" if fails >= 2 and probe["okRecent"] <= probe["nRecent"] / 2 else "cautela", why)
+        sc = sonda.speed_class(probe)
+        if sc == "lentissimo":
+            at_least("riserva", f"lentissimo: {_secs(probe['totalMs'])} per una domanda breve")
+        elif sc == "lento":
+            at_least("cautela", f"lento: {_secs(probe['totalMs'])} per una domanda breve")
+
+    if traffic and traffic["calls"] >= 8:
+        rate = traffic["ok"] / traffic["calls"]
+        # se le ultime prove vanno, i fallimenti dei giorni scorsi pesano meno
+        recovered = bool(probe and probe["lastOk"] and probe["okRecent"] >= 2)
+        if rate < 0.5 and not recovered:
+            at_least("riserva", f"nei lavori veri risponde {traffic['ok']} volte su {traffic['calls']}")
+        elif rate < 0.5:
+            at_least("cautela", f"nei lavori veri ha risposto {traffic['ok']} volte su {traffic['calls']}, ma le ultime prove vanno")
+        elif rate < 0.8:
+            at_least("cautela", f"nei lavori veri risponde {traffic['ok']} volte su {traffic['calls']}")
+
+    used = model.get("usedPercent")
+    if used is not None and used >= AVOID_PERCENT:
+        at_least("riserva", f"quota usata al {_pct(used)}")
+    elif used is not None and used >= WARNING_PERCENT:
+        at_least("cautela", f"quota usata al {_pct(used)}: sta per finire")
+    elif status == "warning" and level == "usa":
+        at_least("cautela", model.get("note") or "avviso del provider")
+
+    if request_cap:
+        reasons.append(f"richieste piccole: massimo ~{_ctx_text(request_cap)} token a richiesta")
+    if not probe and model["provider"] not in ("claudeAgent", "antigravity"):
+        reasons.append("velocità non ancora misurata")
+    return level, reasons
+
+
 def collect_limits(
     cfg: dict | None = None,
     now: datetime | None = None,
     t3_caches_dir: Path | None = None,
     omniroute_db: Path | None = None,
     t3_state_db: Path | None = None,
+    probes_path: Path | None = None,
+    facts_path: Path | None = None,
+    opencode_cfg: Path | None = None,
 ) -> dict:
     """Fotografa limiti, stato e consigli su provider e modelli.
 
@@ -1182,8 +1420,25 @@ def collect_limits(
 
     state_db = Path(t3_state_db).expanduser() if t3_state_db else Path.home() / ".t3" / "userdata" / "statev2.sqlite"
     accounts = sorted(p.stem for p in caches.glob("antigravity*.json")) if caches.is_dir() else []
-    live = _active_limits(_read_t3_failures(state_db, moment), moment) if (t3_state_db or not t3_caches_dir) else []
+    real = not t3_caches_dir   # nei test si passano solo le fonti volute
+    fdata = _read_t3_failures(state_db, moment) if (t3_state_db or real) else {"failures": [], "ok": {}}
+    probes = sonda.load(Path(probes_path)) if probes_path else (sonda.load() if real else {})
+    p_fail, p_ok = _probe_limits(probes)
+    fdata["failures"].extend(p_fail)
+    for k, v in p_ok.items():
+        if k not in fdata["ok"] or v > fdata["ok"][k]:
+            fdata["ok"][k] = v
+    live = _active_limits(fdata, moment)
     live_by_model = _apply_live_limits(providers, live, accounts)
+
+    facts = _load_facts(Path(facts_path)) if facts_path else (_load_facts(ROOT / "config" / "provider_facts.json") if real else {})
+    traffic = _read_traffic(db_path, moment)
+    contexts = _read_contexts(db_path, Path(opencode_cfg) if opencode_cfg else (
+        Path.home() / ".config" / "opencode" / "opencode.jsonc" if real else Path("/nonexistent")))
+    for provider in providers:
+        fact = facts.get(provider["id"]) or {}
+        provider["rules"] = fact.get("rules")
+        provider["nextResetAt"] = _next_reset(fact.get("reset"), moment)
 
     known_omni = set(omni["providers"]) | {
         "openrouter", "xkiro", "groq", "tokenharbor", "runcrate", "cohere",
@@ -1279,7 +1534,27 @@ def collect_limits(
         elif calls >= MIN_CALLS_FOR_RATE and errors / calls >= BAD_ERROR_RATE:
             recommended = False
 
+        pkey = raw["id"]
+        psum = sonda.summarize(probes.get(pkey) or [])
+        tkey = (raw["omniProvider"], raw["base"].lower()) if raw["omniProvider"] else None
+        tstat = traffic.get(tkey) if tkey else None
+        fact = facts.get(raw["provider"]) or {}
+        cap = (fact.get("requestCap") or {}).get(raw["base"])
+        ctx = contexts.get(_norm_base(raw["base"]))
+
         models.append({
+            "ids": raw["ids"],
+            "context": ctx,
+            "requestCap": cap,
+            "speed": None if not psum else {
+                "class": sonda.speed_class(psum), "totalMs": psum["totalMs"], "ttftMs": psum["ttftMs"],
+                "tokS": psum["tokS"], "thinks": psum["thinks"], "lastAt": psum["lastAt"], "lastOk": psum["lastOk"],
+                "lastKind": psum["lastKind"], "okRecent": psum["okRecent"], "nRecent": psum["nRecent"],
+            },
+            "_probe": psum,
+            "traffic": None if not tstat else {"calls": tstat["calls"], "ok": tstat["ok"], "medianMs": tstat["medianMs"], "days": TRAFFIC_DAYS},
+            "rules": fact.get("rules"),
+            "nextResetAt": _next_reset(fact.get("reset"), moment),
             "id": raw["id"],
             "label": raw["label"],
             "provider": raw["provider"],
@@ -1299,6 +1574,34 @@ def collect_limits(
             )),
         })
 
+    for model in models:
+        level, reasons = _verdict(model, model.pop("_probe"), model["traffic"], model["requestCap"])
+        model["verdict"] = level
+        model["verdictReasons"] = reasons
+        model["recommended"] = level in ("usa", "cautela")
+        if level in ("riserva", "no") and reasons and model["status"] == "ok":
+            model["note"] = reasons[0][0].upper() + reasons[0][1:]
+
+    # Provider che non risponde a nessuna prova della sonda: è giù, anche se la quota sembra piena.
+    probe_down: dict[str, list[dict]] = {}
+    for model in models:
+        if model["speed"]:
+            probe_down.setdefault(model["provider"], []).append(model)
+    for pid, ms in probe_down.items():
+        prov = providers_by_id.get(pid)
+        if not prov or any(m["speed"]["lastOk"] for m in ms):
+            continue
+        kinds = {m["speed"]["lastKind"] for m in ms}
+        if not kinds <= {"down", "timeout", "gone", "auth"} or kinds == {"gone"}:
+            continue
+        since = min(m["speed"]["lastAt"] for m in ms if m["speed"]["lastAt"])
+        prov["status"] = "error"
+        prov["summary"] = f"Non risponde alle prove ({', '.join(sorted(KIND_TEXT.get(k, k) for k in kinds))}) · ultima prova {_short_ts(since)}"
+        for m in ms:
+            if m["verdict"] != "no":
+                m["verdict"], m["recommended"] = "no", False
+                m["verdictReasons"].insert(0, "il provider non risponde")
+
     # 5. Avvisi: quote critiche, limiti di richieste, test di connessione, modelli in errore.
     alerts: list[dict] = []
 
@@ -1311,6 +1614,8 @@ def collect_limits(
         label = provider["label"]
         if provider["status"] == "exhausted" and not provider["windows"]:
             add_alert("error", provider["id"], f"{label}: {provider['summary'][0].lower()}{provider['summary'][1:]}" if provider.get("lines") else f"{label}: quota esaurita")
+        if provider["status"] == "error" and provider["summary"].startswith("Non risponde alle prove"):
+            add_alert("error", provider["id"], f"{label}: {provider['summary'][0].lower()}{provider['summary'][1:]}")
         if provider["status"] == "error" and not provider["windows"] and provider["group"] == "t3":
             add_alert("error", provider["id"], f"{label}: provider non disponibile")
         for window in provider["windows"]:
@@ -1349,7 +1654,7 @@ def collect_limits(
     providers.sort(key=_provider_sort_key)
     provider_position = {provider["id"]: i for i, provider in enumerate(providers)}
     models.sort(key=lambda model: (
-        0 if model["recommended"] else 1,
+        VERDICT_RANK.get(model["verdict"], 9),
         _STATUS_RANK.get(model["status"], 5),
         provider_position.get(model["provider"], 99),
         model["label"].lower(),

@@ -1,0 +1,70 @@
+{
+  "_note": "Regole dei provider: quote dichiarate e viste negli errori veri, quando si azzerano, limiti per richiesta. reset: daily-utc | daily-pt (mezzanotte ora del Pacifico) | weekly-mon | monthly | per-account | none. requestCap: token massimi per singola richiesta (oltre, il provider rifiuta). Aggiornare quando un provider cambia regole.",
+  "providers": {
+    "claudeAgent": {
+      "rules": "Finestra di 5 ore e finestra settimanale: le percentuali vere arrivano da Claude.",
+      "reset": "per-account"
+    },
+    "antigravity": {
+      "rules": "Quota per account Google (2 account). Quando finisce l'errore dice il giorno e l'ora del ritorno, di solito dopo qualche giorno.",
+      "reset": "per-account"
+    },
+    "opencode": {
+      "rules": "Modelli gratuiti di OpenCode Zen: tetto di uso non dichiarato; quando finisce non dice quando torna. Funziona solo dal programma OpenCode.",
+      "reset": "none"
+    },
+    "omniroute:openrouter": {
+      "rules": "Modelli :free: 20 richieste al minuto e un tetto giornaliero (1000 al giorno con credito acquistato), azzerato a mezzanotte UTC. I modelli :free possono sparire senza preavviso (ERNIE 5.5 Flash dal 07/12).",
+      "reset": "daily-utc"
+    },
+    "omniroute:xkiro": {
+      "rules": "Quota giornaliera di token sui modelli gratuiti; quando finisce risponde 429 fino all'azzeramento del giorno dopo. I Qwen gratuiti sono lenti sui compiti veri (20-30 s tipici).",
+      "reset": "daily-utc"
+    },
+    "omniroute:groq": {
+      "rules": "Velocissimo ma con richieste piccole: 8.000 token al minuto (Qwen 3.8 27B: 7.000 in ingresso). Un fascicolo oltre ~5.000 token viene rifiutato (413). Quote giornaliere per modello su 24 ore mobili.",
+      "reset": "none",
+      "requestCap": {"openai/gpt-oss-120b": 8000, "openai/gpt-oss-20b": 8000, "qwen/qwen3.8-27b": 7000}
+    },
+    "omniroute:tokenharbor": {
+      "rules": "DeepSeek V4.1 Flash gratuito, nessuna quota dichiarata. Riserva di quello di OpenCode.",
+      "reset": "none"
+    },
+    "omniroute:runcrate": {
+      "rules": "Pool gratuito condiviso: spesso «capacità gratuita piena» (529), soprattutto di giorno. Quota settimanale che si azzera il lunedì.",
+      "reset": "weekly-mon"
+    },
+    "omniroute:cohere": {
+      "rules": "Chiave di prova: 20 richieste al minuto e 1.000 chiamate al mese in tutto.",
+      "reset": "monthly"
+    },
+    "omniroute:cloudflare-ai": {
+      "rules": "Workers AI gratuito: 10.000 neuroni al giorno, azzerati a mezzanotte UTC.",
+      "reset": "daily-utc"
+    },
+    "omniroute:gemini": {
+      "rules": "Google AI Studio, piano gratuito: poche richieste al minuto e al giorno per modello, azzerate a mezzanotte ora del Pacifico.",
+      "reset": "daily-pt"
+    },
+    "omniroute:openai-compatible-chat-gonkabroker": {
+      "rules": "Piano gratuito: 6 richieste al minuto.",
+      "reset": "none"
+    },
+    "omniroute:kilo-gateway": {
+      "rules": "Accesso anonimo senza chiave: limiti non dichiarati.",
+      "reset": "none"
+    },
+    "omniroute:llm7": {
+      "rules": "Accesso anonimo: la quota gratuita di token finisce presto e l'errore dice quando riprovare (circa 25 ore).",
+      "reset": "none"
+    },
+    "omniroute:nvidia": {
+      "rules": "NVIDIA NIM gratuito: 40 richieste al minuto, nessuna quota giornaliera dichiarata.",
+      "reset": "none"
+    },
+    "omniroute:ovhcloud": {
+      "rules": "Accesso anonimo: risponde quasi sempre «troppe richieste» (429). Solo come ultima riserva.",
+      "reset": "none"
+    }
+  }
+}

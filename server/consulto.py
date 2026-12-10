@@ -15,7 +15,8 @@ Con --revisore la bozza passa subito a un modello più forte, che elenca i probl
 corretta (Bottega degli apprendisti: il lavoro dei Nemotron va sempre rivisto da qualcuno più in alto).
 
 Uscita: la risposta su stdout. Codici: 0 ok, 1 errore del modello o della rete, 2 uso sbagliato,
-3 fascicolo troppo lungo per quel modello, 4 bozza pronta ma revisione fallita.
+3 fascicolo troppo lungo per quel modello, 4 bozza pronta ma revisione fallita,
+5 modello da non usare adesso (quota finita, ritirato o giù: vedi strumenti.py; --forza per chiamarlo lo stesso).
 Solo libreria standard. La chiave di OmniRoute si legge da file e non viene mai stampata.
 """
 from __future__ import annotations
@@ -148,6 +149,21 @@ def ask(model: str, system: str, text: str, max_tokens: int, image: Path | None 
     raise RuntimeError("limite di richieste ancora attivo")
 
 
+def availability(member: dict) -> tuple[str, list[str]] | None:
+    """Verdetto attuale del modello (strumenti.py); None se non si riesce a calcolarlo."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import limits
+        cfg = json.loads((ROOT / "config" / "world.json").read_text())
+        data = limits.collect_limits(cfg)
+    except Exception:  # noqa: BLE001 — il controllo non deve mai impedire il consulto per un suo errore
+        return None
+    for mod in data.get("models") or []:
+        if member["id"] in (mod.get("ids") or []):
+            return mod.get("verdict") or "usa", mod.get("verdictReasons") or []
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Consulto diretto a un modello gratuito di OmniRoute")
     ap.add_argument("--chi", help="id, nome o alias dell'astronauta (es. qwen-27b, gpt-oss, 'Qwen 3.8 27B')")
@@ -158,6 +174,7 @@ def main() -> int:
     ap.add_argument("--revisore", help="chi rivede subito la bozza (es. qwen-max): restituisce problemi e versione corretta")
     ap.add_argument("--immagine", type=Path, help="immagine da far guardare (solo modelli con vision, es. nemotron-vl)")
     ap.add_argument("--elenco", action="store_true", help="mostra gli astronauti disponibili e i loro limiti")
+    ap.add_argument("--forza", action="store_true", help="chiama anche un modello col verdetto «no» (quota finita, giù)")
     a = ap.parse_args()
     crew = load_crew()
     if a.elenco or not a.chi:
@@ -176,6 +193,16 @@ def main() -> int:
     if a.immagine and not (m.get("vision") and a.immagine.is_file()):
         print(f"{m['name']} non legge immagini, oppure il file non esiste", file=sys.stderr)
         return 2
+    for who in (m, rv):
+        if not who:
+            continue
+        av = availability(who)
+        if av and av[0] == "no" and not a.forza:
+            print(f"{who['name']} adesso non si usa: {'; '.join(av[1]) or 'non disponibile'}. "
+                  "Guarda `python3 server/strumenti.py` e scegli un altro modello.", file=sys.stderr)
+            return 5
+        if av and av[0] in ("riserva", "cautela"):
+            print(f"attenzione, {who['name']} è «{av[0]}»: {'; '.join(av[1])}", file=sys.stderr)
     text = a.file.read_text() if a.file else sys.stdin.read()
     if not text.strip():
         print("fascicolo vuoto", file=sys.stderr)
