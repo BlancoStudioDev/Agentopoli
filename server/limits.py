@@ -1574,8 +1574,13 @@ def collect_limits(
             )),
         })
 
+    keep_cautious = {m["id"] for m in _config_members(cfg) if m.get("cautela") and m.get("id")}
     for model in models:
         level, reasons = _verdict(model, model.pop("_probe"), model["traffic"], model["requestCap"])
+        # «cautela» in world.json: Tommaso lo vuole in uso anche se poco affidabile; resta «no» solo se è giù o senza quota
+        if level == "riserva" and set(model["ids"]) & keep_cautious:
+            level = "cautela"
+            reasons.append("in uso con cautela per scelta di Tommaso: se non risponde si va avanti senza")
         model["verdict"] = level
         model["verdictReasons"] = reasons
         model["recommended"] = level in ("usa", "cautela")

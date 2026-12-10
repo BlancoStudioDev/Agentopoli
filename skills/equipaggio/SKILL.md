@@ -43,7 +43,6 @@ Verdetti: **usa** · **cautela** (quota quasi finita, lento o a volte non rispon
 | qwen36-27b | Qwen 3.6 27B | subagente OpenCode | modello piccolo e svelto |
 | qwen-vl | Qwen3 VL Plus | subagente OpenCode | immagini e screenshot |
 | sensenova | SenseNova 6.8 Flash Lite | subagente OpenCode | punto di vista di una famiglia diversa |
-| ernie | ERNIE 5.5 Flash (Baidu, OpenRouter) | subagente OpenCode | lavoro d'ufficio, automazioni, famiglia diversa |
 | glm | GLM 5.3 (Runcrate) | subagente OpenCode, **anche di tua iniziativa** | programmare, rivedere codice (quota settimanale) |
 | command-a | Command A+ (Cohere) | solo consulto | parere di una famiglia diversa; 1.000 chiamate al mese, solo uso non commerciale |
 | deepseek-th | DeepSeek V4.1 Flash · Token Harbor | subagente OpenCode | lo stesso DeepSeek, quando quello di OpenCode è giù |

@@ -418,7 +418,8 @@
         "color": "#2d9cdb",
         "accessory": "goggles",
         "role": "Revisore con il voto, il più forte nel codice tra i gratuiti (Runcrate, quota settimanale)",
-        "chamber": "gran"
+        "chamber": "gran",
+        "cautela": true
       }
     ],
     "chamberName": "Gran Consiglio",
@@ -450,14 +451,13 @@
           "qwen36-27b",
           "qwen-vl",
           "sensenova",
-          "ernie",
           "nemotron-ultra",
           "nemotron-vl"
         ],
         "relatore": "qwen-plus",
         "how": "consulto",
         "howText": "consulto via OmniRoute (xKiro) senza strumenti: leggono solo il fascicolo, fino a ~60.000 token",
-        "description": "Modelli più piccoli o di altre famiglie (Qwen, SenseNova, ERNIE): una lettura veloce del solo fascicolo. Non votano e pesano meno."
+        "description": "Modelli più piccoli o di altre famiglie (Qwen, SenseNova): una lettura veloce del solo fascicolo. Non votano e pesano meno."
       },
       {
         "id": "lampo",
@@ -752,28 +752,6 @@
         "maxOutputTokens": 1200
       },
       {
-        "id": "ernie",
-        "name": "ERNIE 5.5 Flash",
-        "role": "Cadetto ospite",
-        "via": "opencode",
-        "provider": "opencode",
-        "model": "omniroute/openrouter/baidu/ernie-5.5-flash-preview:free",
-        "options": {
-          "variant": "high"
-        },
-        "color": "#2f6bff",
-        "accessory": "beret",
-        "maxInputTokens": 60000,
-        "maxOutputTokens": 16000,
-        "aliases": [
-          "ernie",
-          "ernie 5.5",
-          "ernie 5.5 flash",
-          "baidu"
-        ],
-        "good": "lavoro d'ufficio e automazioni, famiglia diversa dai Qwen"
-      },
-      {
         "id": "nemotron-ultra",
         "name": "Nemotron 3 Ultra 550B",
         "role": "Apprendista programmatore",
@@ -841,7 +819,8 @@
         "good": "programmare e rivedere codice: gli agenti possono dargli compiti di codice anche senza che tu lo chieda. Quota settimanale di Runcrate, che si azzera il lunedì",
         "maxInputTokens": 60000,
         "autonomous": true,
-        "autonomousFor": "programmazione"
+        "autonomousFor": "programmazione",
+        "cautela": true
       },
       {
         "id": "command-a",

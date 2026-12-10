@@ -81,7 +81,7 @@ C'è una gerarchia:
 |---|---|---|---|
 | 👑 Gran Consiglio | Opus (presidente), Gemini 4 Hydrogen, DeepSeek V4.1 Flash (riserva: Token Harbor) | `delegate_task`, con strumenti | sì |
 | 🧪 Commissione Qwen | Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B | `delegate_task` su OpenCode (xKiro) | no |
-| 🎓 Commissione Cadetti | Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8, ERNIE 5.5 Flash | consulto sul solo fascicolo (≤ ~60k token) | no |
+| 🎓 Commissione Cadetti | Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8, Nemotron 3 Ultra, Nemotron 3.5 Super VL | consulto sul solo fascicolo (≤ ~60k token) | no |
 | ⚡ Commissione Lampo | Qwen 3.8 27B, GPT-OSS 120B, GPT-OSS 20B | consulto Groq sul solo fascicolo (≤ ~5k token) | no |
 
 I consigli minori fanno solo segnalazioni: il presidente le verifica e, se serve, le rinvia al Gran
