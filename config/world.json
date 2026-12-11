@@ -342,6 +342,40 @@
         "corsa",
         "palestra"
       ]
+    },
+    {
+      "id": "ettore",
+      "name": "Palestra & Forza",
+      "icon": "🏋️",
+      "color": "#e8833a",
+      "roof": "#a4561c",
+      "angle": 345,
+      "radius": 31,
+      "style": "palestra",
+      "agent": {
+        "name": "Coach Ettore",
+        "role": "Coach di palestra",
+        "accessory": "headband",
+        "skin": "#c98f6b",
+        "hair": "#3b2a1e"
+      },
+      "description": "Programmi di forza e ipertrofia (lean bulk): esercizi, serie, ripetizioni, recupero e progressione. In parallelo a Coach Paola, che resta su bici e recupero.",
+      "keywords": [
+        "forza",
+        "ipertrofia",
+        "massa",
+        "bulk",
+        "serie",
+        "ripetizioni",
+        "esercizi",
+        "squat",
+        "panca",
+        "stacco",
+        "rematore",
+        "cedimento",
+        "progressione",
+        "split"
+      ]
     }
   ],
   "coworking": {
