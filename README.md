@@ -71,6 +71,22 @@ subagenti di Claude Code (`~/.claude/agents/`, modello del thread) e di OpenCode
 (`~/.config/opencode/agent/`, solo `opencode/deepseek-v4.1-flash-free`) e copia la skill
 `skills/consiglio` in `~/.claude/skills/`. Da un thread: «chiedi all'agente legale…» oppure `@seo …`.
 
+### Aggiungere un agente
+
+1. `agents/prompts/<id>.md` (id minuscolo, solo lettere): frontmatter con `name: <id>`, `description:`
+   (una riga: chi è e quando usarlo) e, se serve, `model:` (`opus`, `sonnet`, `haiku`) ed `effort:`
+   (`low`, `medium`, `high`); poi il prompt. Senza `model:` usa il modello del thread.
+2. `bash deploy/install-agents.sh` lo installa in `~/.claude/agents/` e `~/.config/opencode/agent/`.
+3. Nel mondo: un nuovo elemento in `offices` di `config/world.json` con `id` uguale al file, `name`,
+   `icon`, `color`, `roof`, `angle` libero (oggi occupati 0, 45, 75, 110, 145, 180, 215, 250, 285, 315;
+   libero per esempio 345), `radius` 31, `agent` (`name`, `role`, `accessory`, `skin`, `hair`),
+   `description` e `keywords`. Controlla il JSON (`python3 -m json.tool config/world.json`) e
+   riavvia: `systemctl --user restart agentopoli`. Verifica con
+   `curl -s 127.0.0.1:8150/api/config | grep <id>`.
+4. Per interrogarlo fuori da un thread: `claude -p --agent <id> "domanda"` (usa model ed effort del
+   prompt; da Paloma con `timeout 300`), oppure su OpenCode gratis:
+   `opencode run --agent <id> -m opencode/deepseek-v4.1-flash-free "domanda"`.
+
 ## Il Consiglio
 
 Skill `consiglio` (`skills/consiglio/SKILL.md`). Si attiva dicendo **«usa il consiglio»**: il

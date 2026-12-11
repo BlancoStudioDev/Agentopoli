@@ -18,10 +18,16 @@ run mkdir -p "$CLAUDE_AGENTS" "$CLAUDE_SKILLS"
 for f in "$ROOT"/agents/prompts/*.md; do
   id="$(basename "$f" .md)"
   desc="$(sed -n 's/^description: //p' "$f" | head -1)"
+  # facoltativi nel frontmatter del prompt: model (opus, sonnet, haiku o id completo) ed effort (low, medium, high, xhigh, max)
+  model="$(awk 'BEGIN{n=0} /^---$/{n++; next} n==1 && /^model: /{sub(/^model: /,""); print; exit}' "$f")"
+  effort="$(awk 'BEGIN{n=0} /^---$/{n++; next} n==1 && /^effort: /{sub(/^effort: /,""); print; exit}' "$f")"
+  extra="model: ${model:-inherit}"
+  [ -n "$effort" ] && extra="$extra
+effort: $effort"
   body="$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2{print}' "$f")"
-  # Claude Code: subagente utente (stesso modello del thread che lo chiama)
+  # Claude Code: subagente utente (modello del thread che lo chiama, salvo model/effort nel prompt)
   if [ "$PROVA" = 1 ]; then echo "[prova] scriverei $CLAUDE_AGENTS/$id.md"; else
-    { printf -- '---\nname: %s\ndescription: %s\nmodel: inherit\n---\n' "$id" "$desc"; printf '%s\n' "$body"; } > "$CLAUDE_AGENTS/$id.md"
+    { printf -- '---\nname: %s\ndescription: %s\n%s\n---\n' "$id" "$desc" "$extra"; printf '%s\n' "$body"; } > "$CLAUDE_AGENTS/$id.md"
   fi
   # OpenCode: subagente con DeepSeek V4.1 Flash gratuito
   if [ -d "$HOME/.config/opencode" ]; then

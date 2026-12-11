@@ -87,6 +87,13 @@ function headwear(kind, color, hair) {
       g.add(v);
       break;
     }
+    case 'headband': {
+      const b = torus(0.305, 0.045, mat(color));
+      b.rotation.x = deg(90);
+      b.position.y = 0.1;
+      g.add(b);
+      break;
+    }
     case 'glasses': {
       for (const x of [-0.095, 0.095]) {
         const r = torus(0.062, 0.015, mat('#2b3245'));

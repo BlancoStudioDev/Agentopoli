@@ -822,6 +822,23 @@ const PROPS = {
     g.userData.spin = cross;
     return g;
   },
+  ettore() {
+    const g = new THREE.Group();
+    const db = new THREE.Group();
+    const bar = cyl(0.07, 0.07, 1.3, mat('#5b6273'), 8);
+    bar.rotation.z = Math.PI / 2;
+    db.add(bar);
+    for (const x of [-0.55, 0.55]) {
+      const plate = cyl(0.32, 0.32, 0.18, mat('#2b3245'), 16);
+      plate.rotation.z = Math.PI / 2;
+      plate.position.x = x;
+      db.add(plate);
+    }
+    db.position.y = 1.2;
+    g.add(db);
+    g.userData.spin = db;
+    return g;
+  },
 };
 
 function interiorProps(id, g) {
@@ -902,6 +919,19 @@ function interiorProps(id, g) {
         add(cr, 2.3 - i * 0.2, 0.38 + j * 0.65, back + 0.5 - i * 0.1);
       }
       for (let i = 0; i < 4; i++) add(cyl(0.25, 0.25, 0.1 + i * 0.05, mat('#f0c95a'), 14), -2.6 + i * 0.3, 0.43 + i * 0.03, back + 0.6);
+      break;
+    }
+    case 'ettore': {
+      // rack con bilanciere e panca piana
+      for (const x of [-1.1, 1.1]) add(box(0.12, 1.8, 0.12, mat(C.metalDark), 0.02), x, 1.3, back + 0.6);
+      const bar = add(cyl(0.04, 0.04, 2.6, mat('#9aa3b5'), 8), 0, 1.75, back + 0.6);
+      bar.rotation.z = Math.PI / 2;
+      for (const x of [-1.05, 1.05]) {
+        const plate = add(cyl(0.3, 0.3, 0.1, mat('#2b3245'), 16), x * 1.08, 1.75, back + 0.6);
+        plate.rotation.z = Math.PI / 2;
+      }
+      add(box(0.5, 0.12, 1.4, mat('#e8833a'), 0.04), 0, 0.85, back + 1.6);
+      add(box(0.12, 0.45, 0.12, mat(C.metalDark), 0.02), 0, 0.6, back + 1.6);
       break;
     }
     case 'salute': {
