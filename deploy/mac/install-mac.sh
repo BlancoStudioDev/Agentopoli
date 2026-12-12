@@ -2,7 +2,8 @@
 # Collega il Mac ad Agentopoli. Da lanciare SUL MAC (usa l'accesso SSH "blancostudio" che c'è già):
 #   ssh blancostudio 'cat ~/code/agentopoli/deploy/mac/install-mac.sh' > /tmp/agentopoli-install.sh && bash /tmp/agentopoli-install.sh
 # (gli ssh interni usano -n: con «| bash» si mangiavano il resto dello script dallo standard input)
-# Fa tre cose: installa il reporter (launchd) che manda lo stato dei thread T3 Code del Mac,
+# Fa tre cose: installa il reporter (launchd) che manda lo stato dei thread T3 Code del Mac e applica il limite
+# OpenAI (il Codex di T3 si spegne al 30% rimasto delle 5 ore; AGENTOPOLI_LIMITE_OPENAI per cambiarlo),
 # installa gli agenti specializzati e la skill del Consiglio per Claude Code e OpenCode del Mac.
 set -euo pipefail
 HOST="${AGENTOPOLI_SSH:-blancostudio}"
@@ -27,6 +28,7 @@ cat > "$PLIST" <<PL
     <string>$PY</string><string>$DIR/server/collector.py</string>
     <string>--push</string><string>https://agenti.blancostudio.dev</string>
     <string>--env</string><string>mac</string>
+    <string>--limite-openai</string><string>${AGENTOPOLI_LIMITE_OPENAI:-30}</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

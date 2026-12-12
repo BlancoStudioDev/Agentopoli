@@ -107,6 +107,12 @@ più degli altri pareri. Gira solo sul Mac: il reporter del Mac manda al server 
 Codex (`providerCaches` nell'ingest, salvati in `data/remote_providers.json`), così `strumenti.py` sa se
 GPT c'è; se il Mac tace da più di 10 minuti il verdetto è «no».
 
+**Limite OpenAI di Tommaso.** Il reporter del Mac (`collector.py --limite-openai 30`, messo da `install-mac.sh`)
+spegne il Codex di T3 Code (`providerInstances.codex.enabled` in `settings.json`, T3 lo applica subito) quando la
+finestra di 5 ore di OpenAI scende al 30% rimasto o meno, e lo riaccende quando la finestra si azzera; se lo si
+riaccende a mano prima, lo rispegne. Il Consiglio usa un'altra istanza, `codex_consiglio` («OpenAI · Consiglio»,
+stesso account), creata dal reporter e sempre accesa. Stato in `~/.agentopoli/openai-guard.json` sul Mac.
+
 I consigli minori fanno solo segnalazioni: il presidente le verifica e, se serve, le rinvia al Gran
 Consiglio. Si può chiedere solo «il gran consiglio» o solo una commissione. Nel mondo il Gran Consiglio
 siede alla tavola rotonda, le commissioni ai banchi con i leggii e il cristallo si accende.

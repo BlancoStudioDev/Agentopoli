@@ -56,7 +56,7 @@ Prima di tutto chiama una volta `orchestrator_capabilities` (tool T3, caricalo c
 
 | id | modello | target |
 |---|---|---|
-| gpt | GPT-6.2 Sol (vicepresidente) | `environmentId` del Mac, `projectId` del progetto «No project» del Mac, `providerInstanceId: "codex"`, `model: "gpt-6.2-sol"`, `options: {reasoningEffort: "high"}` (vedi sotto) |
+| gpt | GPT-6.2 Sol (vicepresidente) | `environmentId` del Mac, `projectId` del progetto «No project» del Mac, `providerInstanceId: "codex_consiglio"`, `model: "gpt-6.2-sol"`, `options: {reasoningEffort: "high"}` (vedi sotto) |
 | gemini | Gemini 4 Hydrogen | `providerInstanceId: "antigravity"`, `model: "gemini-4-hydrogen"`, `options: {thought_level: "high"}` |
 | deepseek | DeepSeek V4.1 Flash | `providerInstanceId: "opencode"`, `model: "opencode/deepseek-v4.1-flash-free"`, `options: {variant: "high"}` |
 | glm | GLM 5.3 | `opencode`, `omniroute/runcrate/zai-org/GLM-5.3`, `variant: high` |
@@ -65,7 +65,9 @@ Prima di tutto chiama una volta `orchestrator_capabilities` (tool T3, caricalo c
 | qwen-coder | Qwen3 Coder Plus | `opencode`, `omniroute/xkiro/qwen/qwen3-coder-plus:free`, `variant: high` |
 | qwen-397b | Qwen 3.5 397B | `opencode`, `omniroute/xkiro/qwen/qwen3.5-397b-a17b:free`, `variant: high` |
 
-**GPT-6.2 Sol gira solo sul Mac** (Codex, abbonamento OpenAI). Da blancoserver: `t3_environment_links` dà l'`environmentId` del «MacBook Air di Tommaso» (deve essere `reachable`), `t3_project_list` con quell'`environmentId` dà l'id del progetto «No project». Il Mac non vede i file di blancoserver: metti nel compito il diff o il testo da rivedere, oppure digli di leggerlo in sola lettura con `ssh blancostudio '<comando>'` (per esempio `ssh blancostudio 'cd ~/code/agentopoli && git diff'`). Se il Mac è spento o `strumenti.py` dice «no», GPT è assente: il Gran Consiglio vota senza di lui e la decisione resta tua. Sul Mac (presidente in una sessione del Mac) basta `providerInstanceId: "codex"` senza `environmentId`.
+**GPT-6.2 Sol gira solo sul Mac** (Codex, abbonamento OpenAI). Da blancoserver: `t3_environment_links` dà l'`environmentId` del «MacBook Air di Tommaso» (deve essere `reachable`), `t3_project_list` con quell'`environmentId` dà l'id del progetto «No project». Il Mac non vede i file di blancoserver: metti nel compito il diff o il testo da rivedere, oppure digli di leggerlo in sola lettura con `ssh blancostudio '<comando>'` (per esempio `ssh blancostudio 'cd ~/code/agentopoli && git diff'`). Se il Mac è spento o `strumenti.py` dice «no», GPT è assente: il Gran Consiglio vota senza di lui e la decisione resta tua. Sul Mac (presidente in una sessione del Mac) basta `providerInstanceId: "codex_consiglio"` senza `environmentId`.
+
+**Il Codex del Consiglio è `codex_consiglio`, mai `codex`.** `codex` è quello di Tommaso: il reporter del Mac lo spegne quando la finestra di 5 ore di OpenAI scende al 30% rimasto (o meno) e lo riaccende all'azzeramento. `codex_consiglio` usa lo stesso account ma resta acceso, così il Consiglio può usare anche l'ultimo 30%: usalo solo per il Consiglio, non per altri lavori. Se `orchestrator_capabilities` del Mac non elenca `codex_consiglio`, il reporter del Mac non è aggiornato: usa `codex` e scrivilo nel verdetto.
 
 Se DeepSeek di OpenCode non risponde (quota, errore), rilancia lo stesso compito sulla sua **riserva** `omniroute/tokenharbor/deepseek-v4.1-flash:free` con lo stesso titolo: siede al seggio di DeepSeek.
 

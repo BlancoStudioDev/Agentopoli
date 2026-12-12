@@ -875,7 +875,14 @@ def clean_snapshot(snap, env: str) -> dict | None:
                           "thread": _s(r.get("thread"), 120)})
     caches = {}
     raw = snap.get("providerCaches") if isinstance(snap.get("providerCaches"), dict) else {}
-    for pid in ("codex",):
+    g = raw.get("_guard")
+    if isinstance(g, dict):
+        left = g.get("left")
+        caches["_guard"] = {"minLeft": g.get("minLeft") if isinstance(g.get("minLeft"), (int, float)) else None,
+                            "off": bool(g.get("off")), "at": _s(g.get("at"), 40) or None,
+                            "left": left if isinstance(left, (int, float)) else None,
+                            "resetsAt": _s(g.get("resetsAt"), 40) or None}
+    for pid in ("codex", "codex_consiglio"):
         c = raw.get(pid)
         if not isinstance(c, dict):
             continue

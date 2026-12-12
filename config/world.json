@@ -415,7 +415,7 @@
         "id": "gpt",
         "name": "GPT-6.2 Sol",
         "seat": "Vicepresidente",
-        "provider": "codex",
+        "provider": "codex_consiglio",
         "model": "gpt-6.2-sol",
         "options": {
           "reasoningEffort": "high"
@@ -1059,6 +1059,11 @@
       "label": "OmniRoute",
       "color": "#f55036",
       "island": "opencode"
+    },
+    "codex_consiglio": {
+      "label": "OpenAI",
+      "color": "#10a37f",
+      "island": "openai"
     }
   },
   "devices": {

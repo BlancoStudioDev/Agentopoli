@@ -494,7 +494,10 @@ REMOTE_STALE_S = 10 * 60      # oltre questo silenzio il Mac è considerato spen
 
 def _remote_codex(remote: dict, now: datetime) -> dict:
     envs = remote.get("envs") if isinstance(remote.get("envs"), dict) else {}
-    entry = (remote.get("providers") or {}).get("codex") if isinstance(remote.get("providers"), dict) else None
+    provs = remote.get("providers") if isinstance(remote.get("providers"), dict) else {}
+    # per il Consiglio conta il suo Codex (codex_consiglio), sempre acceso; quello di Tommaso può essere spento dal limite
+    entry = provs.get("codex_consiglio") or provs.get("codex")
+    guard = ((provs.get("_guard") or {}).get("cache")) if isinstance(provs.get("_guard"), dict) else None
     env = (entry or {}).get("env") or "mac"
     seen = _num((entry or {}).get("seen")) or _num(envs.get(env))
     seen_dt = datetime.fromtimestamp(seen, timezone.utc) if seen else None
@@ -519,6 +522,12 @@ def _remote_codex(remote: dict, now: datetime) -> dict:
         summary = "Disabilitato in T3 Code sul Mac"
     else:
         summary = _t3_summary("codex", cache, windows) + " · sul Mac"
+    if isinstance(guard, dict) and guard.get("minLeft") is not None:
+        if guard.get("off"):
+            back = f" fino alle {_short_ts(guard['resetsAt'])}" if guard.get("resetsAt") else ""
+            summary += f" · il Codex di Tommaso è spento dal limite{back}; il Consiglio lo usa ancora"
+        else:
+            summary += f" · il Codex di Tommaso si spegne al {guard['minLeft']:g}% rimasto delle 5 ore"
     return _t3_provider("codex", label, enabled, status, summary,
                         _str_or_none(cache.get("checkedAt")) or _iso(seen_dt), windows)
 
@@ -861,6 +870,8 @@ def _model_from_member(member: dict, known_omni: set[str]) -> dict:
     hint = str(member.get("provider") or "").strip()
     if hint == "antigravity_2":
         hint = "antigravity"
+    if hint.startswith("codex"):        # codex_consiglio: il Codex del Consiglio, stesso account OpenAI
+        hint = "codex"
     label = _clean_label(member.get("name"), 80) or model.rsplit("/", 1)[-1]
     max_tokens = _int_or_none(member.get("maxInputTokens"))
     role = _clean_label(member.get("role"), 80)

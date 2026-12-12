@@ -310,7 +310,7 @@ def collect_spool(spool: Path, env: str = "server", now: datetime | None = None)
 
 # Provider T3 di cui il reporter manda anche lo stato e le quote (Codex = OpenAI, gira solo sul Mac).
 # Solo campi di stato: niente email, account o token.
-REMOTE_CACHES = ("codex",)
+REMOTE_CACHES = ("codex", "codex_consiglio")
 
 
 def provider_caches(db: Path) -> dict:
@@ -341,13 +341,126 @@ def provider_caches(db: Path) -> dict:
     return out
 
 
-def push_loop(url: str, token: str, db: Path, env: str, interval: float) -> None:
+# ───────────────────────── limite OpenAI di Tommaso ─────────────────────────
+# Quando la finestra di 5 ore di OpenAI scende al GUARD% rimasto o meno, il Codex di Tommaso in T3 Code
+# (istanza "codex") si spegne; si riaccende da solo quando la finestra si azzera. Il Consiglio usa un'istanza
+# separata, "codex_consiglio" (stesso account), che resta sempre accesa e può usare anche l'ultimo pezzo.
+# Si accende/spegne scrivendo providerInstances.<id>.enabled in settings.json: T3 Code lo applica subito.
+
+COUNCIL_INSTANCE = {"driver": "codex", "displayName": "OpenAI · Consiglio", "enabled": True}
+
+
+def _five_hour(cache: dict) -> dict | None:
+    usage = cache.get("usageLimits") if isinstance(cache.get("usageLimits"), dict) else {}
+    for w in usage.get("windows") or []:
+        if isinstance(w, dict) and (str(w.get("id")).lower() in ("five_hour", "session", "primary")
+                                    or str(w.get("kind")).lower() == "session"
+                                    or w.get("windowDurationMins") == 300):
+            return w
+    return None
+
+
+def _parse_ts(value) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def _write_settings(path: Path, data: dict) -> None:
+    tmp = path.with_suffix(".agentopoli.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    tmp.replace(path)
+
+
+class OpenAIGuard:
+    """Spegne e riaccende il Codex di Tommaso in base alla finestra di 5 ore."""
+
+    def __init__(self, db: Path, min_left: float, state: Path):
+        self.settings = db.parent / "settings.json"
+        self.caches = db.parent.parent / "caches"
+        self.min_left = min_left
+        self.state_path = state
+        try:
+            self.state = json.loads(state.read_text())
+        except Exception:  # noqa: BLE001
+            self.state = {}
+        self.last = 0.0
+
+    def _save(self) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.state_path.write_text(json.dumps(self.state, indent=1))
+
+    def _window(self) -> dict | None:
+        """La finestra di 5 ore più fresca tra le due istanze (quella spenta non si aggiorna più)."""
+        best, best_at = None, None
+        for name in ("codex_consiglio.json", "codex.json"):
+            try:
+                cache = json.loads((self.caches / name).read_text())
+            except Exception:  # noqa: BLE001
+                continue
+            w = _five_hour(cache)
+            at = _parse_ts((cache.get("usageLimits") or {}).get("checkedAt") or cache.get("checkedAt"))
+            if w is not None and w.get("usedPercent") is not None and (best_at is None or (at and at > best_at)):
+                best, best_at = w, at
+        return best
+
+    def tick(self, now: datetime | None = None) -> str | None:
+        now = now or datetime.now(timezone.utc)
+        if time.time() - self.last < 20:
+            return None
+        self.last = time.time()
+        try:
+            settings = json.loads(self.settings.read_text())
+        except Exception:  # noqa: BLE001
+            return None
+        inst = settings.setdefault("providerInstances", {})
+        changed, msg = False, None
+        if "codex_consiglio" not in inst:            # il Codex del Consiglio, una volta sola
+            inst["codex_consiglio"] = dict(COUNCIL_INSTANCE)
+            changed, msg = True, "creato il Codex del Consiglio (codex_consiglio)"
+        mine = inst.setdefault("codex", {"driver": "codex", "enabled": True})
+        w = self._window()
+        left = None if w is None else 100.0 - float(w.get("usedPercent") or 0)
+        resets = _parse_ts(w.get("resetsAt")) if w else None
+        if self.state.get("off"):
+            back = _parse_ts(self.state.get("resetsAt"))
+            if (back and now >= back) or (left is not None and left > self.min_left and
+                                          (resets is None or back is None or resets > back)):
+                mine["enabled"] = True
+                self.state = {}
+                changed, msg = True, "finestra di 5 ore azzerata: riacceso il tuo Codex"
+            elif mine.get("enabled", True):              # riacceso a mano prima dell'azzeramento: si rispegne
+                mine["enabled"] = False
+                changed, msg = True, "il tuo Codex era stato riacceso prima dell'azzeramento: rispento"
+        elif mine.get("enabled", True) and left is not None and left <= self.min_left:
+            mine["enabled"] = False
+            self.state = {"off": True, "at": now.isoformat(), "left": left,
+                          "resetsAt": w.get("resetsAt") if w else None}
+            changed, msg = True, f"OpenAI al {left:.0f}% rimasto: spento il tuo Codex fino a {w.get('resetsAt')}"
+        if changed:
+            _write_settings(self.settings, settings)
+            self._save()
+        return msg
+
+
+def push_loop(url: str, token: str, db: Path, env: str, interval: float, guard: OpenAIGuard | None = None) -> None:
     endpoint = url.rstrip("/") + "/api/ingest"
     last_err = None
     while True:
         try:
             snap = collect(db, env)
+            if guard is not None:
+                try:
+                    msg = guard.tick()
+                    if msg:
+                        print("limite OpenAI:", msg, flush=True)
+                except Exception as e:  # noqa: BLE001
+                    print("limite OpenAI non applicato:", type(e).__name__, e, file=sys.stderr, flush=True)
             snap["providerCaches"] = provider_caches(db)
+            if guard is not None:
+                snap["providerCaches"]["_guard"] = {"minLeft": guard.min_left, **guard.state}
             body = json.dumps(snap).encode()
             req = urllib.request.Request(endpoint, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
@@ -371,6 +484,8 @@ def main() -> None:
     ap.add_argument("--push", metavar="URL", help="invia lo stato a questo Agentopoli (es. https://agenti.blancostudio.dev)")
     ap.add_argument("--token-file", type=Path, default=Path.home() / ".agentopoli-token")
     ap.add_argument("--interval", type=float, default=3.0)
+    ap.add_argument("--limite-openai", type=float, default=None, metavar="PERC",
+                    help="spegne il Codex di T3 (non quello del Consiglio) quando le 5 ore di OpenAI scendono a PERC%% rimasto")
     a = ap.parse_args()
     db = a.db or default_db()
     if not db.is_file():
@@ -378,7 +493,11 @@ def main() -> None:
     if a.push:
         token = a.token_file.expanduser().read_text().strip()
         print(f"Reporter Agentopoli: {db} → {a.push} come '{a.env}' ogni {a.interval}s", flush=True)
-        push_loop(a.push, token, db, a.env, a.interval)
+        guard = None
+        if a.limite_openai is not None:
+            guard = OpenAIGuard(db, a.limite_openai, Path.home() / ".agentopoli" / "openai-guard.json")
+            print(f"Limite OpenAI: il Codex di T3 si spegne al {a.limite_openai:g}% rimasto delle 5 ore", flush=True)
+        push_loop(a.push, token, db, a.env, a.interval, guard)
     else:
         print(json.dumps(collect(db, a.env), ensure_ascii=False, indent=2))
 

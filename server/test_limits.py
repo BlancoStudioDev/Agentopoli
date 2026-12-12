@@ -636,6 +636,20 @@ class RemoteCodexTest(unittest.TestCase):
         p = limits._remote_codex(self.remote(5, {"enabled": True, "status": "ready", "authStatus": "unauthenticated"}), self.NOW)
         self.assertEqual(p["status"], "error")
 
+    def test_council_instance_and_guard(self) -> None:
+        cache = {"enabled": True, "status": "ready", "usageLimits": {"windows": [
+            {"id": "five_hour", "kind": "session", "usedPercent": 75, "resetsAt": "2026-12-12T20:00:00Z"}]}}
+        r = self.remote(5, None)
+        seen = r["envs"]["mac"]
+        r["providers"]["codex"] = {"env": "mac", "seen": seen, "cache": {"enabled": False, "status": "disabled"}}
+        r["providers"]["codex_consiglio"] = {"env": "mac", "seen": seen, "cache": cache}
+        r["providers"]["_guard"] = {"env": "mac", "seen": seen, "cache": {"minLeft": 30, "off": True, "resetsAt": "2026-12-12T20:00:00Z"}}
+        p = limits._remote_codex(r, self.NOW)
+        self.assertEqual(p["status"], "ok")          # il Consiglio ha il suo Codex acceso
+        self.assertIn("spento dal limite", p["summary"])
+        raw = limits._model_from_member({"id": "gpt", "provider": "codex_consiglio", "model": "gpt-6.2-sol"}, set())
+        self.assertEqual(raw["provider"], "codex")
+
     def test_member_becomes_codex_model(self) -> None:
         raw = limits._model_from_member({"id": "gpt", "name": "GPT-6.2 Sol", "provider": "codex", "model": "gpt-6.2-sol"}, set())
         self.assertEqual(raw["provider"], "codex")
