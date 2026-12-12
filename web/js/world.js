@@ -221,6 +221,37 @@ function makeButte(r, radius, height) {
   return g;
 }
 
+// La "B" di Blanco Studio come solido: asta e due pance (quella in basso più larga), con i due occhielli vuoti.
+// Alta ~1.7, spessa 0.16 per faccia, centrata sull'origine con la faccia davanti verso +z.
+function makeBGeometry() {
+  const S = 1.1;
+  const outer = new THREE.Shape();
+  outer.moveTo(0, 0);
+  outer.lineTo(0.62, 0);
+  outer.absarc(0.62, 0.42, 0.42, -Math.PI / 2, Math.PI / 2, false);
+  outer.lineTo(0.56, 0.84);
+  outer.absarc(0.56, 1.18, 0.36, -Math.PI / 2, Math.PI / 2, false);
+  outer.lineTo(0, 1.54);
+  outer.lineTo(0, 0);
+  const low = new THREE.Path();
+  low.moveTo(0.3, 0.2);
+  low.lineTo(0.62, 0.2);
+  low.absarc(0.62, 0.42, 0.22, -Math.PI / 2, Math.PI / 2, false);
+  low.lineTo(0.3, 0.64);
+  low.lineTo(0.3, 0.2);
+  const high = new THREE.Path();
+  high.moveTo(0.3, 0.99);
+  high.lineTo(0.56, 0.99);
+  high.absarc(0.56, 1.18, 0.19, -Math.PI / 2, Math.PI / 2, false);
+  high.lineTo(0.3, 1.37);
+  high.lineTo(0.3, 0.99);
+  outer.holes.push(low, high);
+  const geo = new THREE.ExtrudeGeometry(outer, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.035, bevelSegments: 2, curveSegments: 18 });
+  geo.translate(-0.52, -0.77, 0.02);   // centro della lettera sull'asse, faccia davanti verso +z
+  geo.scale(S, S, 1);
+  return geo;
+}
+
 function makeBeacon() {
   const g = new THREE.Group();
   g.add(at(cyl(2.4, 2.7, 0.6, mat(C.metal), 8), 0, 0.3, 0));
@@ -249,36 +280,20 @@ function makeBeacon() {
   const light = sphere(0.18, glow('#ff5a4f', 1.2));
   light.position.y = 6.9;
   g.add(light);
-  // in cima, il simbolo di Tommaso: una ruota da bici che gira (le uscite in bici) con al mozzo un </> che brilla
-  // (il lavoro da sviluppatore). Il gruppo ruota piano su sé stesso, la ruota gira sul suo asse.
+  // in cima, il simbolo di Tommaso: la B di Blanco Studio (il suo marchio), in rilievo, che brilla e gira piano.
+  // Due B schiena contro schiena, quella dietro specchiata: si legge giusta da ogni lato.
   const star = new THREE.Group();
-  const wheel = new THREE.Group();
-  wheel.add(torus(1.05, 0.11, mat('#22252e')));                 // copertone
-  wheel.add(torus(0.93, 0.05, mat('#c9ced6')));                 // cerchio
-  for (let i = 0; i < 16; i++) {                                // raggi
-    const sp = box(0.025, 0.9, 0.025, mat('#d9dde3'));
-    const a = (i / 16) * Math.PI * 2;
-    sp.position.set(Math.cos(a) * 0.46, Math.sin(a) * 0.46, (i % 2 ? 0.03 : -0.03));
-    sp.rotation.z = a - Math.PI / 2;
-    wheel.add(sp);
+  const bGeo = makeBGeometry();
+  const bMat = glow('#f4f1ea', 0.55);
+  for (const side of [1, -1]) {
+    const m = new THREE.Mesh(bGeo, bMat);
+    m.castShadow = true;
+    if (side < 0) { m.rotation.y = Math.PI; }
+    star.add(m);
   }
-  wheel.add(cyl(0.16, 0.16, 0.22, mat(C.metalDark), 12).rotateX(Math.PI / 2));   // mozzo
-  star.add(wheel);
-  const code = new THREE.Group();                               // </> davanti e dietro al mozzo
-  const bar = (len, x, y, rz) => at(box(0.07, len, 0.07, glow('#3ddc97', 0.9), 0.02), x, y, 0).rotateZ(rz);
-  for (const side of [-1, 1]) {
-    const face = new THREE.Group();
-    face.add(bar(0.26, -0.3, 0.08, deg(-50)), bar(0.26, -0.3, -0.08, deg(50)));
-    face.add(bar(0.26, 0.3, 0.08, deg(50)), bar(0.26, 0.3, -0.08, deg(-50)));
-    face.add(bar(0.42, 0, 0, deg(-22)));
-    face.position.z = side * 0.2;
-    if (side < 0) face.scale.x = -1;   // da dietro si legge giusto, non <\>
-    code.add(face);
-  }
-  star.add(code);
   star.position.y = 8.1;
   g.add(star);
-  g.userData = { dishPivot, light, star, wheel };
+  g.userData = { dishPivot, light, star };
   return g;
 }
 
@@ -1618,8 +1633,7 @@ export function buildWorld(scene, cfg, quality) {
   scene.add(beacon);
   animated.push((t) => {
     const u = beacon.userData;
-    u.star.rotation.y = t * 0.35;
-    u.wheel.rotation.z = -t * 1.6;
+    u.star.rotation.y = t * 0.6;
     u.star.position.y = 8.1 + Math.sin(t * 1.4) * 0.15;
     u.dishPivot.rotation.y = t * 0.5;
     u.light.visible = Math.sin(t * 3) > 0;
