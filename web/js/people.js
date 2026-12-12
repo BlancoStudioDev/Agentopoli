@@ -1,6 +1,6 @@
 // Gli abitanti: omini giocattolo che camminano, si siedono, scrivono, festeggiano.
 import { CSS2DObject } from '../vendor/addons/renderers/CSS2DRenderer.js';
-import { THREE, mat, glow, box, cyl, sphere, capsule, torus, cone, at, deg, clamp, el, esc, reducedMotion } from './kit.js';
+import { THREE, mat, glow, box, cyl, sphere, capsule, torus, cone, at, deg, clamp, el, esc, reducedMotion, codexMark } from './kit.js';
 
 export const ACTIVITY = {
   terminal: ['💻', 'alla console di bordo'],
@@ -122,18 +122,12 @@ function headwear(kind, color, hair) {
       g.userData.float = s;
       break;
     }
-    case 'sun': {   // GPT-6.2 Sol: un piccolo sole che gira sopra la testa
-      const s = new THREE.Group();
-      s.add(sphere(0.1, glow('#ffd166', 0.9), 12, 8));
-      for (let i = 0; i < 8; i++) {
-        const ray = cone(0.035, 0.1, glow('#ffb703', 0.7), 4);
-        ray.rotation.z = -i * (Math.PI / 4);
-        ray.position.set(Math.sin(i * (Math.PI / 4)) * 0.17, Math.cos(i * (Math.PI / 4)) * 0.17, 0);
-        s.add(ray);
-      }
-      s.position.y = 0.66;
+    case 'codex': {   // agenti OpenAI (Codex, GPT-6.2 Sol): il simbolo di Codex che fluttua sopra la testa
+      const s = codexMark(0.24);
+      s.position.y = 0.86;
       g.add(s);
       g.userData.float = s;
+      g.userData.floatY = 0.86;   // più in alto degli altri: la nuvola è larga e non deve coprire la testa
       break;
     }
     case 'whale': {
@@ -298,6 +292,7 @@ export class Person {
     hw.scale.setScalar(1.12);
     this.head.add(hw);
     this.float = hw.userData.float;
+    this.floatY = hw.userData.floatY ?? 0.62;
     const acc = accessory(opts.accessory, opts.accent);
     if (acc.children.length) (acc.userData.hand === 'left' ? this.arms[0] : this.arms[1]).add(acc);
 
@@ -464,7 +459,7 @@ export class Person {
     }
     if (this.chestLight) this.chestLight.visible = this.anim === 'idle' || Math.sin(tt * 8) > -0.2;
     if (this.float) {
-      this.float.position.y = 0.62 + Math.sin(tt * 3) * 0.06 * swing;
+      this.float.position.y = this.floatY + Math.sin(tt * 3) * 0.06 * swing;
       this.float.rotation.y = tt * 2;
     }
     if (this.levitating) this.torso.position.y += 0.05 * Math.sin(tt * 4);

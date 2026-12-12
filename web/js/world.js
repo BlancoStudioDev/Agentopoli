@@ -2,7 +2,7 @@
 // cupola del consiglio, stazioni OpenCode e Antigravity, razzo, rover, cielo e lune.
 import { CSS2DObject } from '../vendor/addons/renderers/CSS2DRenderer.js';
 import {
-  THREE, polar, deg, mat, glow, box, cyl, sphere, blob, cone, torus, prism,
+  THREE, polar, deg, mat, glow, box, cyl, sphere, blob, cone, torus, prism, codexMark,
   at, rng, lerp, clamp, smooth, el, esc, reducedMotion, hashStr,
 } from './kit.js';
 import { now, sunElevation } from './clock.js';
@@ -1270,7 +1270,7 @@ function makeLab(isl, place, crew = null) {
   big.position.set(0, 2.2, -4.4);
   group.add(big);
   const isOpenAI = isl.id === 'openai';
-  const txt = label(isAnti ? '✨ gemini' : isOpenAI ? '☀️ codex' : '&gt;_ opencode', 'tag far', null);
+  const txt = label(isAnti ? '✨ gemini' : isOpenAI ? '&gt;_ codex' : '&gt;_ opencode', 'tag far', null);
   txt.position.set(0, 3.1, -4.3);
   root.add(txt);
   const prop = new THREE.Group();
@@ -1293,24 +1293,12 @@ function makeLab(isl, place, crew = null) {
       group.add(at(cyl(0.45, 0.25, 0.5, glow('#b9a8ff', 0.9), 12), Math.cos(a) * (LAB_R - 0.6), -0.2, Math.sin(a) * (LAB_R - 0.6)));
     }
   } else if (isOpenAI) {
-    // un sole (GPT-6.2 Sol) con la corona di raggi e un anello verde che gli gira attorno
-    const star = new THREE.Group();
-    star.add(sphere(1.0, glow('#ffd166', 0.85), 20, 14));
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const ray = cone(0.22, 0.7, glow('#ffb703', 0.7), 4);
-      ray.position.set(Math.cos(a) * 1.35, Math.sin(a) * 1.35, 0);
-      ray.rotation.z = a - Math.PI / 2;
-      star.add(ray);
-    }
+    // il simbolo di Codex (nuvola con >_), grande, che gira e fluttua sopra la cupola
+    const star = codexMark(2.6);
     star.position.y = 3.4;
     prop.add(star);
-    const ring = torus(2.2, 0.09, glow('#10a37f', 0.6));
-    ring.position.y = 3.4;
-    ring.rotation.x = deg(75);
-    prop.add(ring);
-    prop.add(at(cyl(0.05, 0.05, 2.6, mat(C.metalDark), 4), 0, 1.3, 0));
-    prop.userData.rings = [ring];
+    prop.add(at(cyl(0.05, 0.05, 2.0, mat(C.metalDark), 4), 0, 1.0, 0));
+    prop.userData.rings = [];
     prop.userData.star = star;
     prop.userData.starY = 3.4;
   } else {

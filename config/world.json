@@ -422,7 +422,7 @@
         },
         "environment": "mac",
         "color": "#10a37f",
-        "accessory": "sun",
+        "accessory": "codex",
         "role": "Vota e decide con il presidente (ragionamento alto); presiede lui quando Claude non c'è",
         "chamber": "gran"
       },
@@ -1022,7 +1022,7 @@
       "via": "alloggi",
       "color": "#10a37f",
       "roof": "#0b6e56",
-      "icon": "☀️",
+      "icon": ">_",
       "labs": 4,
       "floors": 2,
       "model": "GPT-6.2 Sol (Codex, sul Mac)",
