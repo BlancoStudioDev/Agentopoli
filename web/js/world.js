@@ -1294,13 +1294,14 @@ function makeLab(isl, place, crew = null) {
     }
   } else if (isOpenAI) {
     // il simbolo di ChatGPT / OpenAI, grande, che gira e fluttua sopra la cupola
-    const star = openaiMark(2.4);
-    star.position.y = 3.4;
+    const star = openaiMark(3.1);
+    star.position.y = 3.6;
     prop.add(star);
     prop.add(at(cyl(0.05, 0.05, 2.0, mat(C.metalDark), 4), 0, 1.0, 0));
     prop.userData.rings = [];
     prop.userData.star = star;
-    prop.userData.starY = 3.4;
+    prop.userData.starY = 3.6;
+    prop.userData.starSpin = Math.PI * 2 / 24;   // un giro ogni 24 s, sempre uguale
   } else {
     const whale = new THREE.Group();
     const body = sphere(1.3, mat('#4d7cf3'), 20, 14);
@@ -2069,7 +2070,7 @@ export function buildWorld(scene, cfg, quality) {
         }
         if (pr.userData.rings) {
           pr.userData.rings.forEach((rg, i) => { rg.rotation.z += dt * (0.3 + i * 0.25) * (busy ? 3 : 1); });
-          pr.userData.star.rotation.y += dt * (busy ? 2 : 0.5);
+          pr.userData.star.rotation.y += dt * (pr.userData.starSpin ?? (busy ? 2 : 0.5));
           pr.userData.star.position.y = (pr.userData.starY || 3.2) + Math.sin(t * 1.5) * 0.3;
         }
       }

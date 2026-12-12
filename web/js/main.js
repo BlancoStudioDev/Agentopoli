@@ -133,7 +133,7 @@ async function boot() {
     followSelected(dt);
     controls.update();
     world.tick(dt, t, camera);
-    for (const p of app.people.values()) p.update(dt, t);
+    for (const p of app.people.values()) p.update(dt, t, camera);
     directorTick(dt, t);
     const far = camera.position.distanceTo(controls.target) > 85;
     app.far = far;
