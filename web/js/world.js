@@ -221,35 +221,33 @@ function makeButte(r, radius, height) {
   return g;
 }
 
-// La "B" di Blanco Studio come solido: asta e due pance (quella in basso più larga), con i due occhielli vuoti.
-// Alta ~1.7, spessa 0.16 per faccia, centrata sull'origine con la faccia davanti verso +z.
-function makeBGeometry() {
-  const S = 1.1;
-  const outer = new THREE.Shape();
-  outer.moveTo(0, 0);
-  outer.lineTo(0.62, 0);
-  outer.absarc(0.62, 0.42, 0.42, -Math.PI / 2, Math.PI / 2, false);
-  outer.lineTo(0.56, 0.84);
-  outer.absarc(0.56, 1.18, 0.36, -Math.PI / 2, Math.PI / 2, false);
-  outer.lineTo(0, 1.54);
-  outer.lineTo(0, 0);
-  const low = new THREE.Path();
-  low.moveTo(0.3, 0.2);
-  low.lineTo(0.62, 0.2);
-  low.absarc(0.62, 0.42, 0.22, -Math.PI / 2, Math.PI / 2, false);
-  low.lineTo(0.3, 0.64);
-  low.lineTo(0.3, 0.2);
-  const high = new THREE.Path();
-  high.moveTo(0.3, 0.99);
-  high.lineTo(0.56, 0.99);
-  high.absarc(0.56, 1.18, 0.19, -Math.PI / 2, Math.PI / 2, false);
-  high.lineTo(0.3, 1.37);
-  high.lineTo(0.3, 0.99);
-  outer.holes.push(low, high);
-  const geo = new THREE.ExtrudeGeometry(outer, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.035, bevelSegments: 2, curveSegments: 18 });
-  geo.translate(-0.52, -0.77, 0.02);   // centro della lettera sull'asse, faccia davanti verso +z
-  geo.scale(S, S, 1);
-  return geo;
+// Il simbolo di Tommaso, scelto dal Consiglio (12/12/2026): il nodo tetraedrico. Un nucleo con quattro punte
+// piene che vanno verso i vertici di un tetraedro (una verso l'alto, tre in basso): quattro direzioni dallo
+// stesso centro, come il suo metodo (misura, prova, correggi) applicato a codice, bici e palestra.
+// Fianchi grafite, facce in punta avorio appena luminose; ingombro ~1,8 m, si legge da ogni lato.
+function makeNode() {
+  const g = new THREE.Group();
+  const side = mat('#5b606c');
+  const face = glow('#fff6e2', 0.9);
+  const CORE = 0.3, LEN = 0.55, BASE = 0.5 / Math.SQRT2, TIP = 0.3 / Math.SQRT2;
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(CORE + 0.04, 0), side);
+  core.castShadow = true;
+  g.add(core);
+  const up = new THREE.Vector3(0, 1, 0);
+  const down = -1 / 3, ring = Math.sqrt(8 / 9);
+  const dirs = [new THREE.Vector3(0, 1, 0)];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    dirs.push(new THREE.Vector3(Math.cos(a) * ring, down, Math.sin(a) * ring));
+  }
+  for (const d of dirs) {
+    const arm = new THREE.Group();
+    arm.quaternion.setFromUnitVectors(up, d);
+    arm.add(at(cyl(TIP, BASE, LEN, side, 4), 0, CORE + LEN / 2, 0));       // tronco di piramide
+    arm.add(at(cyl(TIP + 0.01, TIP + 0.01, 0.08, face, 4), 0, CORE + LEN + 0.04, 0));   // faccia in punta, avorio
+    g.add(arm);
+  }
+  return g;
 }
 
 function makeBeacon() {
@@ -280,18 +278,9 @@ function makeBeacon() {
   const light = sphere(0.18, glow('#ff5a4f', 1.2));
   light.position.y = 6.9;
   g.add(light);
-  // in cima, il simbolo di Tommaso: la B di Blanco Studio (il suo marchio), in rilievo, che brilla e gira piano.
-  // Due B schiena contro schiena, quella dietro specchiata: si legge giusta da ogni lato.
-  const star = new THREE.Group();
-  const bGeo = makeBGeometry();
-  const bMat = glow('#f4f1ea', 0.55);
-  for (const side of [1, -1]) {
-    const m = new THREE.Mesh(bGeo, bMat);
-    m.castShadow = true;
-    if (side < 0) { m.rotation.y = Math.PI; }
-    star.add(m);
-  }
-  star.position.y = 8.1;
+  // in cima, il simbolo di Tommaso (il nodo tetraedrico, vedi makeNode)
+  const star = makeNode();
+  star.position.y = 8.3;
   g.add(star);
   g.userData = { dishPivot, light, star };
   return g;
@@ -1633,8 +1622,8 @@ export function buildWorld(scene, cfg, quality) {
   scene.add(beacon);
   animated.push((t) => {
     const u = beacon.userData;
-    u.star.rotation.y = t * 0.6;
-    u.star.position.y = 8.1 + Math.sin(t * 1.4) * 0.15;
+    u.star.rotation.y = t * (Math.PI * 2 / 24);   // un giro ogni 24 s
+    u.star.position.y = 8.3 + Math.sin(t * 1.1) * 0.08;
     u.dishPivot.rotation.y = t * 0.5;
     u.light.visible = Math.sin(t * 3) > 0;
   });
