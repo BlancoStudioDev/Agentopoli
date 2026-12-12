@@ -249,15 +249,36 @@ function makeBeacon() {
   const light = sphere(0.18, glow('#ff5a4f', 1.2));
   light.position.y = 6.9;
   g.add(light);
+  // in cima, il simbolo di Tommaso: una ruota da bici che gira (le uscite in bici) con al mozzo un </> che brilla
+  // (il lavoro da sviluppatore). Il gruppo ruota piano su sé stesso, la ruota gira sul suo asse.
   const star = new THREE.Group();
-  for (let i = 0; i < 4; i++) {
-    const s = box(0.2, 1.6, 0.2, glow(C.claude, 0.45), 0.08);
-    s.rotation.z = (i * Math.PI) / 4;
-    star.add(s);
+  const wheel = new THREE.Group();
+  wheel.add(torus(1.05, 0.11, mat('#22252e')));                 // copertone
+  wheel.add(torus(0.93, 0.05, mat('#c9ced6')));                 // cerchio
+  for (let i = 0; i < 16; i++) {                                // raggi
+    const sp = box(0.025, 0.9, 0.025, mat('#d9dde3'));
+    const a = (i / 16) * Math.PI * 2;
+    sp.position.set(Math.cos(a) * 0.46, Math.sin(a) * 0.46, (i % 2 ? 0.03 : -0.03));
+    sp.rotation.z = a - Math.PI / 2;
+    wheel.add(sp);
   }
+  wheel.add(cyl(0.16, 0.16, 0.22, mat(C.metalDark), 12).rotateX(Math.PI / 2));   // mozzo
+  star.add(wheel);
+  const code = new THREE.Group();                               // </> davanti e dietro al mozzo
+  const bar = (len, x, y, rz) => at(box(0.07, len, 0.07, glow('#3ddc97', 0.9), 0.02), x, y, 0).rotateZ(rz);
+  for (const side of [-1, 1]) {
+    const face = new THREE.Group();
+    face.add(bar(0.26, -0.3, 0.08, deg(-50)), bar(0.26, -0.3, -0.08, deg(50)));
+    face.add(bar(0.26, 0.3, 0.08, deg(50)), bar(0.26, 0.3, -0.08, deg(-50)));
+    face.add(bar(0.42, 0, 0, deg(-22)));
+    face.position.z = side * 0.2;
+    if (side < 0) face.scale.x = -1;   // da dietro si legge giusto, non <\>
+    code.add(face);
+  }
+  star.add(code);
   star.position.y = 8.1;
   g.add(star);
-  g.userData = { dishPivot, light, star };
+  g.userData = { dishPivot, light, star, wheel };
   return g;
 }
 
@@ -1597,7 +1618,8 @@ export function buildWorld(scene, cfg, quality) {
   scene.add(beacon);
   animated.push((t) => {
     const u = beacon.userData;
-    u.star.rotation.y = t * 0.6;
+    u.star.rotation.y = t * 0.35;
+    u.wheel.rotation.z = -t * 1.6;
     u.star.position.y = 8.1 + Math.sin(t * 1.4) * 0.15;
     u.dishPivot.rotation.y = t * 0.5;
     u.light.visible = Math.sin(t * 3) > 0;
