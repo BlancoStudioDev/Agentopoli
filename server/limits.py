@@ -42,7 +42,7 @@ T3_LABELS = {
     "claudeAgent": "Claude",
     "antigravity": "Gemini (Antigravity)",
     "opencode": "OpenCode",
-    "codex": "Codex",
+    "codex": "OpenAI (Codex, Mac)",
     "cursor": "Cursor",
     "fx": "FX",
     "grok": "Grok",
@@ -71,6 +71,7 @@ OMNIROUTE_LABELS = {
 PROVIDER_ORDER = {
     "claudeAgent": 0,
     "antigravity": 1,
+    "codex": 1.5,
     "opencode": 2,
     "omniroute:openrouter": 10,
     "omniroute:xkiro": 11,
@@ -484,6 +485,44 @@ def _read_t3(caches: Path) -> tuple[list[dict], dict[str, list[dict]]]:
     return providers, catalogs
 
 
+# ───────────────────────── provider T3 degli altri computer ─────────────────────────
+# Codex (OpenAI, GPT-6.2 Sol) gira solo sul Mac: il reporter del Mac manda stato e quote,
+# il server li salva in data/remote_providers.json. Qui diventano il provider "codex".
+
+REMOTE_STALE_S = 10 * 60      # oltre questo silenzio il Mac è considerato spento
+
+
+def _remote_codex(remote: dict, now: datetime) -> dict:
+    envs = remote.get("envs") if isinstance(remote.get("envs"), dict) else {}
+    entry = (remote.get("providers") or {}).get("codex") if isinstance(remote.get("providers"), dict) else None
+    env = (entry or {}).get("env") or "mac"
+    seen = _num((entry or {}).get("seen")) or _num(envs.get(env))
+    seen_dt = datetime.fromtimestamp(seen, timezone.utc) if seen else None
+    label = T3_LABELS["codex"]
+    if seen_dt is None or (now - seen_dt).total_seconds() > REMOTE_STALE_S:
+        when = f" dal {_short_ts(_iso(seen_dt))}" if seen_dt else ""
+        return _t3_provider("codex", label, True, "error",
+                            f"Il Mac non risponde{when}: GPT non è raggiungibile finché non si riaccende",
+                            _iso(seen_dt) if seen_dt else None, [])
+    cache = (entry or {}).get("cache")
+    if not isinstance(cache, dict):
+        return _t3_provider("codex", label, True, "ok",
+                            "Sul Mac · quote non ancora note (il reporter del Mac va aggiornato)", _iso(seen_dt), [])
+    enabled = bool(cache.get("enabled", True))
+    windows = _t3_windows(cache)
+    status = _t3_status(enabled, _str_or_none(cache.get("status")), windows)
+    auth = (_str_or_none(cache.get("authStatus")) or "").lower()
+    if status == "ok" and auth in ("unauthenticated", "expired", "error"):
+        status = "error"
+        summary = "Codex sul Mac non è collegato all'account OpenAI"
+    elif status == "disabled":
+        summary = "Disabilitato in T3 Code sul Mac"
+    else:
+        summary = _t3_summary("codex", cache, windows) + " · sul Mac"
+    return _t3_provider("codex", label, enabled, status, summary,
+                        _str_or_none(cache.get("checkedAt")) or _iso(seen_dt), windows)
+
+
 # ───────────────────────── OmniRoute ─────────────────────────
 
 def _base_model(model: str, provider: str | None) -> str:
@@ -830,7 +869,7 @@ def _model_from_member(member: dict, known_omni: set[str]) -> dict:
     is_omni = (
         model.lower().startswith("omniroute/")
         or hint == "omniroute"
-        or (hint not in ("opencode", "claudeAgent", "antigravity") and first in known_omni)
+        or (hint not in ("opencode", "claudeAgent", "antigravity", "codex") and first in known_omni)
     )
     mid = str(member.get("id") or "")
     if is_omni:
@@ -846,7 +885,7 @@ def _model_from_member(member: dict, known_omni: set[str]) -> dict:
             provider,
         ), mid)
 
-    pid = hint if hint in ("claudeAgent", "antigravity", "opencode") else "opencode"
+    pid = hint if hint in ("claudeAgent", "antigravity", "opencode", "codex") else "opencode"
     return _with_ids(_raw_model(model, label, pid, model, max_tokens, role), mid)
 
 
@@ -1388,7 +1427,7 @@ def _verdict(model: dict, probe: dict | None, traffic: dict | None, request_cap:
 
     if request_cap:
         reasons.append(f"richieste piccole: massimo ~{_ctx_text(request_cap)} token a richiesta")
-    if not probe and model["provider"] not in ("claudeAgent", "antigravity"):
+    if not probe and model["provider"] not in ("claudeAgent", "antigravity", "codex"):
         reasons.append("velocità non ancora misurata")
     return level, reasons
 
@@ -1402,6 +1441,7 @@ def collect_limits(
     probes_path: Path | None = None,
     facts_path: Path | None = None,
     opencode_cfg: Path | None = None,
+    remote_path: Path | None = None,
 ) -> dict:
     """Fotografa limiti, stato e consigli su provider e modelli.
 
@@ -1421,6 +1461,12 @@ def collect_limits(
     state_db = Path(t3_state_db).expanduser() if t3_state_db else Path.home() / ".t3" / "userdata" / "statev2.sqlite"
     accounts = sorted(p.stem for p in caches.glob("antigravity*.json")) if caches.is_dir() else []
     real = not t3_caches_dir   # nei test si passano solo le fonti volute
+    # Codex: quello di questo server è spento, vale quello del Mac (se il mondo ha un membro Codex)
+    if remote_path or real:
+        remote = _read_json(Path(remote_path) if remote_path else ROOT / "data" / "remote_providers.json") or {}
+        if remote or any(m.get("provider") == "codex" for m in _config_members(cfg)):
+            providers = [p for p in providers if p["id"] != "codex"]
+            providers.append(_remote_codex(remote, moment))
     fdata = _read_t3_failures(state_db, moment) if (t3_state_db or real) else {"failures": [], "ok": {}}
     probes = sonda.load(Path(probes_path)) if probes_path else (sonda.load() if real else {})
     p_fail, p_ok = _probe_limits(probes)

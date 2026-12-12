@@ -277,11 +277,12 @@ function spawnResidents() {
   claudio.group.position.copy(cw.doorW);
   app.residents.set('coworking', claudio);
 
-  const homes = { claudeAgent: 'consiglio', antigravity: 'antigravity', opencode: 'opencode' };
   const crewIds = new Set((app.cfg.crew?.members || []).map((c) => c.id));
   for (const m of app.cfg.council.members) {
     if (crewIds.has(m.id)) continue;   // siede nel Gran Consiglio ma è anche dell'equipaggio (GLM 5.3): un solo astronauta
-    const homeId = homes[m.provider] || 'consiglio';
+    // abita nella stazione del suo provider (Gemini ad Antigravity, GPT a OpenAI); Claude al Consiglio
+    const island = app.cfg.providers[m.provider]?.island;
+    const homeId = island && island !== 'claude' && app.places.has(island) ? island : 'consiglio';
     const place = app.places.get(homeId);
     const p = addPerson(new Person({
       id: `mem-${m.id}`, name: m.name, role: m.seat, home: homeId, kind: 'member',
@@ -398,6 +399,11 @@ function arc(from, to) {
 }
 
 function bridgePts(lab, outward) {
+  // strada a tappe (la stazione OpenAI passa dal varco degli Alloggi): si seguono le tappe
+  if (lab.bridgeVia?.length) {
+    const pts = [lab.bridgeIn, ...lab.bridgeVia, lab.bridgeOut].map((v) => v.clone().setY(0));
+    return outward ? pts : pts.reverse();
+  }
   const pts = [];
   for (const k of [0, 0.25, 0.5, 0.75, 1]) {
     const kk = outward ? k : 1 - k;
@@ -1655,11 +1661,11 @@ function startDemo() {
   let n = 0;
   const tasks = new Map();
   const mk = (place, provider, extra = {}) => {
-    const office = place === 'opencode' || place === 'antigravity' ? app.cfg.offices[Math.floor(Math.random() * app.cfg.offices.length)].id : place;
+    const office = place === 'opencode' || place === 'antigravity' || place === 'openai' ? app.cfg.offices[Math.floor(Math.random() * app.cfg.offices.length)].id : place;
     const pool = titles[office] || titles.coworking;
     const k = kinds[Math.floor(Math.random() * kinds.length)];
     const t = {
-      id: `demo-${++n}`, env: 'server', device: devices[n % 3], via: 'desktop', provider, model: provider === 'opencode' ? 'opencode/deepseek-v4.1-flash-free' : provider === 'antigravity' ? 'gemini-4-hydrogen' : 'claude-opus-5-5',
+      id: `demo-${++n}`, env: 'server', device: devices[n % 3], via: 'desktop', provider, model: provider === 'opencode' ? 'opencode/deepseek-v4.1-flash-free' : provider === 'antigravity' ? 'gemini-4-hydrogen' : provider === 'codex' ? 'gpt-6.2-sol' : 'claude-opus-5-5',
       project: 'demo', title: pool[Math.floor(Math.random() * pool.length)], state: 'working', activity: { kind: k, text: texts[k] || '' },
       helpers: [], parentId: null, startedAt: new Date().toISOString(), endedAt: null, place, specialty: office === 'coworking' ? null : office, seat: null, ...extra,
     };
@@ -1668,7 +1674,7 @@ function startDemo() {
   };
   // situazione iniziale
   for (const id of ['legale', 'seo', 'ingegneria', 'informatica', 'ricerca', 'design', 'coworking']) mk(id, 'claudeAgent');
-  mk('opencode', 'opencode'); mk('opencode', 'opencode'); mk('antigravity', 'antigravity');
+  mk('opencode', 'opencode'); mk('opencode', 'opencode'); mk('antigravity', 'antigravity'); mk('openai', 'codex'); mk('openai', 'codex');
   const ing = [...tasks.values()].find((t) => t.place === 'ingegneria');
   ing.helpers = [{ title: 'Esplora il codice', specialty: 'ingegneria' }, { title: 'Scrive i test', specialty: 'ingegneria' }];
   [...tasks.values()].find((t) => t.place === 'legale').state = 'waiting';
@@ -1715,6 +1721,7 @@ function startDemo() {
       const r = Math.random();
       if (r < 0.2) mk('opencode', 'opencode');
       else if (r < 0.32) mk('antigravity', 'antigravity');
+      else if (r < 0.42) mk('openai', 'codex');
       else mk(['legale', 'seo', 'ingegneria', 'informatica', 'ricerca', 'design', 'finanza', 'salute', 'coworking'][Math.floor(Math.random() * 9)], 'claudeAgent');
     }
     // un team si forma su un progetto e si trasferisce nella sua bolla; ogni tanto nasce una bolla nuova
@@ -1740,6 +1747,7 @@ function startDemo() {
     if (tick % 12 === 4) {
       council = true;
       mk('consiglio', 'claudeAgent', { seat: 'opus', title: 'Consiglio · Opus · revisione Agentopoli' });
+      mk('consiglio', 'codex', { seat: 'gpt', title: 'Consiglio · GPT-6.2 Sol · revisione Agentopoli' });
       mk('consiglio', 'antigravity', { seat: 'gemini', title: 'Consiglio · Gemini · revisione Agentopoli' });
       mk('consiglio', 'opencode', { seat: 'deepseek', title: 'Consiglio · DeepSeek · revisione Agentopoli' });
       for (const ch of app.cfg.council.minor || []) {

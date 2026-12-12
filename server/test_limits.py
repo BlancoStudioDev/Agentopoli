@@ -603,5 +603,44 @@ class SondaVerdictTest(unittest.TestCase):
         self.assertIsNone(limits._next_reset("none", now))
 
 
+class RemoteCodexTest(unittest.TestCase):
+    """GPT-6.2 Sol: Codex gira sul Mac, il server ne conosce stato e quote dal reporter."""
+
+    NOW = datetime(2026, 12, 12, 18, 0, tzinfo=timezone.utc)
+
+    def remote(self, age_s: float, cache: dict | None) -> dict:
+        seen = self.NOW.timestamp() - age_s
+        out = {"envs": {"mac": seen}, "providers": {}}
+        if cache is not None:
+            out["providers"]["codex"] = {"env": "mac", "seen": seen, "cache": cache}
+        return out
+
+    def test_mac_silent_is_error(self) -> None:
+        p = limits._remote_codex(self.remote(3600, {"enabled": True, "status": "ready"}), self.NOW)
+        self.assertEqual(p["status"], "error")
+        self.assertIn("Il Mac non risponde", p["summary"])
+        self.assertEqual(limits._remote_codex({}, self.NOW)["status"], "error")
+
+    def test_quota_windows(self) -> None:
+        cache = {"enabled": True, "status": "ready", "authStatus": "authenticated", "usageLimits": {"windows": [
+            {"id": "five_hour", "kind": "session", "usedPercent": 85, "resetsAt": "2026-12-12T20:00:00Z"},
+            {"id": "seven_day", "kind": "weekly", "usedPercent": 10, "resetsAt": "2026-12-15T00:00:00Z"}]}}
+        p = limits._remote_codex(self.remote(5, cache), self.NOW)
+        self.assertEqual(p["status"], "warning")
+        self.assertTrue(p["summary"].endswith("sul Mac"))
+        cache["usageLimits"]["windows"][0]["usedPercent"] = 100
+        self.assertEqual(limits._remote_codex(self.remote(5, cache), self.NOW)["status"], "exhausted")
+
+    def test_old_reporter_and_logged_out(self) -> None:
+        self.assertEqual(limits._remote_codex(self.remote(5, None), self.NOW)["status"], "ok")
+        p = limits._remote_codex(self.remote(5, {"enabled": True, "status": "ready", "authStatus": "unauthenticated"}), self.NOW)
+        self.assertEqual(p["status"], "error")
+
+    def test_member_becomes_codex_model(self) -> None:
+        raw = limits._model_from_member({"id": "gpt", "name": "GPT-6.2 Sol", "provider": "codex", "model": "gpt-6.2-sol"}, set())
+        self.assertEqual(raw["provider"], "codex")
+        self.assertEqual(raw["ids"], ["gpt"])
+
+
 if __name__ == "__main__":
     unittest.main()

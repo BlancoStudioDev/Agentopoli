@@ -51,6 +51,7 @@ AUTH_PATH = DATA / "auth.json"
 SESSIONS_PATH = DATA / "sessions.json"
 TOKENS_PATH = DATA / "tokens.json"
 SPOOL_PATH = DATA / "consulti"      # consulti diretti via OmniRoute (server/consulto.py)
+REMOTE_PATH = DATA / "remote_providers.json"   # stato dei provider T3 degli altri computer (Codex del Mac), per limits.py
 CITY_PATH = DATA / "city.json"      # bolle dei progetti già costruite (la città cresce e se le ricorda)
 ACTIVE_STATES = ("working", "waiting", "queued")
 
@@ -469,9 +470,29 @@ class World:
         except Exception as e:  # noqa: BLE001
             print("config non valida:", e, file=sys.stderr)
 
+    def remote_providers(self) -> dict:
+        """Provider T3 degli altri computer (oggi Codex del Mac).
+
+        {"envs": {env: ultimo contatto}, "providers": {pid: {"env", "seen", "cache"}}}; "seen" in epoch."""
+        envs, provs = {}, {}
+        with self.lock:
+            for env, r in self.remote.items():
+                envs[env] = r["seen"]
+                for pid, cache in ((r.get("snap") or {}).get("providerCaches") or {}).items():
+                    if pid not in provs or r["seen"] > provs[pid]["seen"]:
+                        provs[pid] = {"env": env, "seen": r["seen"], "cache": cache}
+        return {"envs": envs, "providers": provs}
+
     def ingest(self, env: str, snap: dict):
         with self.lock:
             self.remote[env] = {"snap": snap, "seen": time.time()}
+        # per strumenti.py e la pagina dei limiti: al massimo ogni 30 s
+        if time.time() - getattr(self, "_remote_saved", 0) > 30:
+            self._remote_saved = time.time()
+            try:
+                save_json(REMOTE_PATH, self.remote_providers())
+            except Exception as e:  # noqa: BLE001
+                print("stato remoto non salvato:", type(e).__name__, e, file=sys.stderr, flush=True)
         try:
             self.rebuild()
         except Exception as e:  # noqa: BLE001
@@ -852,7 +873,27 @@ def clean_snapshot(snap, env: str) -> dict | None:
             today.append({"title": _s(r.get("title"), 120), "project": _s(r.get("project"), 120),
                           "provider": _s(r.get("provider"), 40), "status": _s(r.get("status"), 20),
                           "thread": _s(r.get("thread"), 120)})
-    return {"tasks": tasks, "today": today}
+    caches = {}
+    raw = snap.get("providerCaches") if isinstance(snap.get("providerCaches"), dict) else {}
+    for pid in ("codex",):
+        c = raw.get(pid)
+        if not isinstance(c, dict):
+            continue
+        usage = c.get("usageLimits") if isinstance(c.get("usageLimits"), dict) else {}
+        windows = []
+        for w in (usage.get("windows") or [])[:6] if isinstance(usage.get("windows"), list) else []:
+            if isinstance(w, dict):
+                used = w.get("usedPercent")
+                windows.append({"id": _s(w.get("id"), 30), "kind": _s(w.get("kind"), 30), "label": _s(w.get("label"), 40),
+                                "usedPercent": used if isinstance(used, (int, float)) else None,
+                                "resetsAt": _s(w.get("resetsAt"), 40) or None, "isExhausted": bool(w.get("isExhausted"))})
+        caches[pid] = {"enabled": bool(c.get("enabled", True)), "status": _s(c.get("status"), 30),
+                       "checkedAt": _s(c.get("checkedAt"), 40) or None, "authStatus": _s(c.get("authStatus"), 30),
+                       "message": _s(c.get("message"), 160),
+                       "models": [_s(m, 60) for m in (c.get("models") or [])[:40] if isinstance(m, str)] if isinstance(c.get("models"), list) else [],
+                       "usageLimits": {"checkedAt": _s(usage.get("checkedAt"), 40) or None,
+                                       "unavailable": bool(usage.get("unavailable")), "windows": windows}}
+    return {"tasks": tasks, "today": today, "providerCaches": caches}
 
 
 def public_config(cfg: dict) -> dict:

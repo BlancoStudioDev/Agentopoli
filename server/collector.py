@@ -308,12 +308,47 @@ def collect_spool(spool: Path, env: str = "server", now: datetime | None = None)
     return tasks, today
 
 
+# Provider T3 di cui il reporter manda anche lo stato e le quote (Codex = OpenAI, gira solo sul Mac).
+# Solo campi di stato: niente email, account o token.
+REMOTE_CACHES = ("codex",)
+
+
+def provider_caches(db: Path) -> dict:
+    """Stato e quote dei provider T3 di questo computer (dalla cartella caches accanto a userdata)."""
+    out = {}
+    folder = db.parent.parent / "caches"
+    for pid in REMOTE_CACHES:
+        try:
+            data = json.loads((folder / f"{pid}.json").read_text())
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(data, dict):
+            continue
+        usage = data.get("usageLimits") if isinstance(data.get("usageLimits"), dict) else {}
+        auth = data.get("auth") if isinstance(data.get("auth"), dict) else {}
+        windows = []
+        for w in (usage.get("windows") or [])[:6]:
+            if isinstance(w, dict):
+                windows.append({k: w.get(k) for k in ("id", "kind", "label", "usedPercent", "resetsAt", "isExhausted")})
+        out[pid] = {
+            "enabled": bool(data.get("enabled", True)), "installed": data.get("installed"),
+            "status": _short(data.get("status"), 30), "checkedAt": _short(data.get("checkedAt"), 40),
+            "authStatus": _short(auth.get("status"), 30), "message": _short(data.get("message"), 160),
+            "models": [_short(m.get("id") or m.get("slug"), 60) for m in (data.get("models") or [])[:40] if isinstance(m, dict)],
+            "usageLimits": {"checkedAt": _short(usage.get("checkedAt"), 40), "unavailable": bool(usage.get("unavailable")),
+                            "windows": windows},
+        }
+    return out
+
+
 def push_loop(url: str, token: str, db: Path, env: str, interval: float) -> None:
     endpoint = url.rstrip("/") + "/api/ingest"
     last_err = None
     while True:
         try:
-            body = json.dumps(collect(db, env)).encode()
+            snap = collect(db, env)
+            snap["providerCaches"] = provider_caches(db)
+            body = json.dumps(snap).encode()
             req = urllib.request.Request(endpoint, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
             with urllib.request.urlopen(req, timeout=10) as resp:

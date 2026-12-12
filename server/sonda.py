@@ -81,10 +81,10 @@ def load_world() -> dict:
 
 def target_of(member: dict) -> dict | None:
     """Da un membro del mondo a {key, route, omni, via}. None per i modelli che non si sondano
-    (Claude e Gemini Antigravity: i loro limiti arrivano dalle quote e dagli errori di T3)."""
+    (Claude, Gemini Antigravity e GPT di Codex sul Mac: i loro limiti arrivano dalle quote di T3)."""
     model = str(member.get("model") or "").strip()
     prov = str(member.get("provider") or "").strip()
-    if not model or prov in ("claudeAgent", "antigravity", "antigravity_2"):
+    if not model or prov in ("claudeAgent", "antigravity", "antigravity_2", "codex"):
         return None
     if model.startswith("opencode/"):
         return {"key": model, "route": model, "omni": None, "via": "opencode"}

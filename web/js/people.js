@@ -122,6 +122,20 @@ function headwear(kind, color, hair) {
       g.userData.float = s;
       break;
     }
+    case 'sun': {   // GPT-6.2 Sol: un piccolo sole che gira sopra la testa
+      const s = new THREE.Group();
+      s.add(sphere(0.1, glow('#ffd166', 0.9), 12, 8));
+      for (let i = 0; i < 8; i++) {
+        const ray = cone(0.035, 0.1, glow('#ffb703', 0.7), 4);
+        ray.rotation.z = -i * (Math.PI / 4);
+        ray.position.set(Math.sin(i * (Math.PI / 4)) * 0.17, Math.cos(i * (Math.PI / 4)) * 0.17, 0);
+        s.add(ray);
+      }
+      s.position.y = 0.66;
+      g.add(s);
+      g.userData.float = s;
+      break;
+    }
     case 'whale': {
       const w = sphere(0.2, mat('#4d7cf3'), 12, 8);
       w.scale.set(1.5, 0.8, 1);

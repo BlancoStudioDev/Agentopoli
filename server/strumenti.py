@@ -50,7 +50,7 @@ def when(iso: str | None) -> str:
 def speed_text(m: dict) -> str:
     s = m.get("speed")
     if not s:
-        return "non misurato" if m["provider"] not in ("claudeAgent", "antigravity") else "—"
+        return "non misurato" if m["provider"] not in ("claudeAgent", "antigravity", "codex") else "—"
     if s.get("totalMs") is None:
         return "mai riuscito: " + limits.KIND_TEXT.get(s.get("lastKind"), s.get("lastKind") or "?")
     t = s["totalMs"] / 1000

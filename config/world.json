@@ -397,7 +397,7 @@
     "angle": 180,
     "radius": 34,
     "active": true,
-    "description": "La cupola di vetro del consiglio di revisione. Alla tavola rotonda siede il Gran Consiglio (Opus presidente, Gemini, DeepSeek), l'unico che vota; sui banchi dell'emiciclo i consigli minori, modelli gratuiti più deboli che fanno segnalazioni da verificare. Si convoca dicendo «usa il consiglio».",
+    "description": "La cupola di vetro del consiglio di revisione. Alla tavola rotonda siede il Gran Consiglio (Opus presidente, GPT-6.2 Sol vicepresidente, Gemini, DeepSeek, GLM), l'unico che vota; sui banchi dell'emiciclo i consigli minori, modelli gratuiti più deboli che fanno segnalazioni da verificare. Si convoca dicendo «usa il consiglio».",
     "titlePrefix": "Consiglio",
     "members": [
       {
@@ -409,6 +409,21 @@
         "color": "#e0875a",
         "accessory": "crown",
         "role": "Coordina, unisce i pareri e scrive il verdetto finale",
+        "chamber": "gran"
+      },
+      {
+        "id": "gpt",
+        "name": "GPT-6.2 Sol",
+        "seat": "Vicepresidente",
+        "provider": "codex",
+        "model": "gpt-6.2-sol",
+        "options": {
+          "reasoningEffort": "high"
+        },
+        "environment": "mac",
+        "color": "#10a37f",
+        "accessory": "sun",
+        "role": "Vota e decide con il presidente (ragionamento alto); presiede lui quando Claude non c'è",
         "chamber": "gran"
       },
       {
@@ -996,6 +1011,22 @@
       "floors": 2,
       "model": "Gemini 4 Hydrogen",
       "description": "La stazione che fluttua: gli astronauti Gemini 4 Hydrogen che possiamo interpellare."
+    },
+    {
+      "id": "openai",
+      "name": "Stazione OpenAI",
+      "provider": "codex",
+      "angle": 206,
+      "distance": 82,
+      "radius": 11,
+      "via": "alloggi",
+      "color": "#10a37f",
+      "roof": "#0b6e56",
+      "icon": "☀️",
+      "labs": 4,
+      "floors": 2,
+      "model": "GPT-6.2 Sol (Codex, sul Mac)",
+      "description": "La stazione OpenAI, dietro gli Alloggi: qui lavorano gli astronauti GPT di Codex, che gira sul Mac. Ci abita GPT-6.2 Sol, vicepresidente del Consiglio."
     }
   ],
   "providers": {
@@ -1020,9 +1051,9 @@
       "island": "antigravity"
     },
     "codex": {
-      "label": "Codex",
-      "color": "#3a3a3a",
-      "island": "claude"
+      "label": "OpenAI",
+      "color": "#10a37f",
+      "island": "openai"
     },
     "omniroute": {
       "label": "OmniRoute",

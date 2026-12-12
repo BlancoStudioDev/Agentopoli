@@ -1244,7 +1244,8 @@ function makeLab(isl, place, crew = null) {
   const big = box(3.4, 1.5, 0.1, mat('#1d2438'), 0.05);
   big.position.set(0, 2.2, -4.4);
   group.add(big);
-  const txt = label(isAnti ? '✨ gemini' : '&gt;_ opencode', 'tag far', null);
+  const isOpenAI = isl.id === 'openai';
+  const txt = label(isAnti ? '✨ gemini' : isOpenAI ? '☀️ codex' : '&gt;_ opencode', 'tag far', null);
   txt.position.set(0, 3.1, -4.3);
   root.add(txt);
   const prop = new THREE.Group();
@@ -1266,6 +1267,27 @@ function makeLab(isl, place, crew = null) {
       const a = (i / 6) * Math.PI * 2;
       group.add(at(cyl(0.45, 0.25, 0.5, glow('#b9a8ff', 0.9), 12), Math.cos(a) * (LAB_R - 0.6), -0.2, Math.sin(a) * (LAB_R - 0.6)));
     }
+  } else if (isOpenAI) {
+    // un sole (GPT-6.2 Sol) con la corona di raggi e un anello verde che gli gira attorno
+    const star = new THREE.Group();
+    star.add(sphere(1.0, glow('#ffd166', 0.85), 20, 14));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const ray = cone(0.22, 0.7, glow('#ffb703', 0.7), 4);
+      ray.position.set(Math.cos(a) * 1.35, Math.sin(a) * 1.35, 0);
+      ray.rotation.z = a - Math.PI / 2;
+      star.add(ray);
+    }
+    star.position.y = 3.4;
+    prop.add(star);
+    const ring = torus(2.2, 0.09, glow('#10a37f', 0.6));
+    ring.position.y = 3.4;
+    ring.rotation.x = deg(75);
+    prop.add(ring);
+    prop.add(at(cyl(0.05, 0.05, 2.6, mat(C.metalDark), 4), 0, 1.3, 0));
+    prop.userData.rings = [ring];
+    prop.userData.star = star;
+    prop.userData.starY = 3.4;
   } else {
     const whale = new THREE.Group();
     const body = sphere(1.3, mat('#4d7cf3'), 20, 14);
@@ -1663,7 +1685,15 @@ export function buildWorld(scene, cfg, quality) {
     places.set('consiglio', p);
   }
 
-  // stazioni (OpenCode, Antigravity): cupole più grandi lungo le strade est e ovest
+  // la strada degli Alloggi parte dal piazzale accanto a quella del Consiglio e passa nel varco tra il Consiglio
+  // (base r 10.1) e l'ufficio a 215° (base r 6.15): il varco è largo ~3.2, la strada 2.2. La usa anche la stazione OpenAI.
+  const DORM_ROAD = (() => {
+    const start = polar(184.4, PLAZA_R - 0.2), gap = new THREE.Vector3(-9.65, 0, -27.35);
+    const foot = gap.clone().addScaledVector(gap.clone().sub(start).normalize(), 14);
+    return { angle: 184.4, start, gap, foot, apron: start.clone().addScaledVector(gap.clone().sub(start).normalize(), 4) };
+  })();
+
+  // stazioni (OpenCode, Antigravity, OpenAI): cupole più grandi lungo le strade est e ovest e dietro gli Alloggi
   for (const isl of cfg.islands.filter((i) => !i.main)) {
     const center = polar(isl.angle, isl.distance);
     const p = { id: isl.id, kind: 'lab', cfg: isl, name: isl.name, color: isl.color, icon: isl.icon };
@@ -1674,12 +1704,15 @@ export function buildWorld(scene, cfg, quality) {
     p.root.rotation.y = deg(isl.angle) + Math.PI;
     p.root.updateMatrixWorld(true);
     p.center = center.clone();
-    p.angle = isl.angle;
+    // chi ha "via": "alloggi" esce dal piazzale con la strada degli Alloggi e poi piega verso la sua porta
+    const viaDorm = isl.via === 'alloggi';
+    p.angle = viaDorm ? DORM_ROAD.angle : isl.angle;
     p.toWorld = (v) => v.clone().applyMatrix4(p.root.matrixWorld);
     p.doorW = p.toWorld(p.door).setY(0);
-    p.ringPt = polar(isl.angle, RING_R);
+    p.ringPt = polar(p.angle, RING_R);
     p.island = { center, radius: isl.radius };
-    p.bridgeIn = polar(isl.angle, PLAZA_R + 4);
+    p.bridgeIn = viaDorm ? DORM_ROAD.apron.clone() : polar(isl.angle, PLAZA_R + 4);
+    p.bridgeVia = viaDorm ? [DORM_ROAD.gap.clone(), DORM_ROAD.foot.clone()] : [];
     p.bridgeOut = p.doorW.clone();
     p.bridgeArc = () => 0;
     for (const s of p.slots) { s.world = p.toWorld(s.local); s.facingW = s.facing + p.root.rotation.y; }
@@ -1695,7 +1728,8 @@ export function buildWorld(scene, cfg, quality) {
     yard.position.copy(center).setY(0.04);
     yard.receiveShadow = true;
     scene.add(yard);
-    addPath(polar(isl.angle, PLAZA_R - 0.2), p.doorW, 2.6);
+    if (viaDorm) addPath(DORM_ROAD.foot, p.doorW, 2.2);   // il primo tratto è la strada degli Alloggi
+    else addPath(polar(isl.angle, PLAZA_R - 0.2), p.doorW, 2.6);
     for (let i = 0; i < 7; i++) {
       const a2 = r() * Math.PI * 2, d = isl.radius * (0.75 + r() * 0.5);
       const pos = new THREE.Vector3(center.x + Math.cos(a2) * d, 0, center.z + Math.sin(a2) * d);
@@ -1725,10 +1759,7 @@ export function buildWorld(scene, cfg, quality) {
     const p = { id: 'alloggi', kind: 'dorm', name: 'Alloggi', color: '#8a7fd6', icon: '🛏️', cfg: { description: 'Il dormitorio della base: un letto a capsula per ogni astronauta, con qualche posto libero per chi arriva.' } };
     const root = makeDorm(p, 36);
     scene.add(root);
-    // la strada parte dal piazzale accanto a quella del Consiglio e passa nel varco tra il Consiglio (base r 10.1)
-    // e l'ufficio a 215° (base r 6.15): il varco è largo ~3.2, la strada 2.2
-    const start = polar(184.4, PLAZA_R - 0.2), gap = new THREE.Vector3(-9.65, 0, -27.35);
-    const foot = gap.clone().addScaledVector(gap.clone().sub(start).normalize(), 14);
+    const { start, foot } = DORM_ROAD;
     const center = polar(186, 57);
     root.position.copy(center);
     root.rotation.y = Math.atan2(foot.x - center.x, foot.z - center.z);
@@ -1797,10 +1828,10 @@ export function buildWorld(scene, cfg, quality) {
       puffs.emit(new THREE.Vector3((Math.random() - 0.5) * 3, 0.6, MAIN_R + 8 + (Math.random() - 0.5) * 3), { size: 0.5, ttl: 2, v: new THREE.Vector3((Math.random() - 0.5) * 1.5, 0.6, (Math.random() - 0.5) * 1.5) });
     }
   });
-  // radiotelescopio a nord-ovest, fattoria solare a nord-est
+  // radiotelescopio in fondo, dietro gli Alloggi, fattoria solare a nord-est
   const tele = makeRadioTelescope();
-  tele.position.copy(polar(205, 66));
-  tele.rotation.y = deg(205);
+  tele.position.copy(polar(183, 94));
+  tele.rotation.y = deg(183);
   scene.add(tele);
   for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
     const sa = makeSolarArray(rng(i * 3 + j + 9));
@@ -1830,7 +1861,7 @@ export function buildWorld(scene, cfg, quality) {
 
   // arredi della base, lontani da cupole e strade
   const bodies = [...places.values()].map((p) => ({ c: p.center, r: p.kind === 'council' ? 11.5 : p.kind === 'coworking' ? 8.5 : p.kind === 'lab' ? LAB_R + 5 : p.kind === 'dorm' ? DORM_R + 4 : DOME_R + 4.5 }));
-  bodies.push({ c: polar(205, 66), r: 7 }, { c: polar(160, 76), r: 14 }, { c: new THREE.Vector3(0, 0, MAIN_R + 8), r: 6 });
+  bodies.push({ c: polar(183, 94), r: 7 }, { c: polar(160, 76), r: 14 }, { c: new THREE.Vector3(0, 0, MAIN_R + 8), r: 6 });
   // il Quartiere dei progetti: viali e lotti restano liberi per le bolle future
   for (const av of AVENUES) pathLines.push([polar(av, PLAZA_R + 1), polar(av, LOT_R0 + LOT_STEP * 4)]);
   for (let i = 0; i < AVENUES.length * 8; i++) bodies.push({ c: lotInfo(i).center, r: BUBBLE_R + 2 });
@@ -2026,7 +2057,7 @@ export function buildWorld(scene, cfg, quality) {
         if (pr.userData.rings) {
           pr.userData.rings.forEach((rg, i) => { rg.rotation.z += dt * (0.3 + i * 0.25) * (busy ? 3 : 1); });
           pr.userData.star.rotation.y += dt * (busy ? 2 : 0.5);
-          pr.userData.star.position.y = 3.2 + Math.sin(t * 1.5) * 0.3;
+          pr.userData.star.position.y = (pr.userData.starY || 3.2) + Math.sin(t * 1.5) * 0.3;
         }
       }
       if (p.arm) p.arm.rotation.y = Math.sin(t * (busy ? 1.5 : 0.3)) * 0.8;

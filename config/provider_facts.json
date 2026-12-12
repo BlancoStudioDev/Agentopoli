@@ -24,7 +24,11 @@
     "omniroute:groq": {
       "rules": "Velocissimo ma con richieste piccole: 8.000 token al minuto (Qwen 3.8 27B: 7.000 in ingresso). Un fascicolo oltre ~5.000 token viene rifiutato (413). Quote giornaliere per modello su 24 ore mobili.",
       "reset": "none",
-      "requestCap": {"openai/gpt-oss-120b": 8000, "openai/gpt-oss-20b": 8000, "qwen/qwen3.8-27b": 7000}
+      "requestCap": {
+        "openai/gpt-oss-120b": 8000,
+        "openai/gpt-oss-20b": 8000,
+        "qwen/qwen3.8-27b": 7000
+      }
     },
     "omniroute:tokenharbor": {
       "rules": "DeepSeek V4.1 Flash gratuito, nessuna quota dichiarata. Riserva di quello di OpenCode.",
@@ -65,6 +69,10 @@
     "omniroute:ovhcloud": {
       "rules": "Accesso anonimo: risponde quasi sempre «troppe richieste» (429). Solo come ultima riserva.",
       "reset": "none"
+    },
+    "codex": {
+      "rules": "GPT-6.2 Sol di OpenAI tramite Codex, che gira solo sul Mac (abbonamento ChatGPT): limiti a finestre di 5 ore e settimanali, con l'ora del ritorno. Si chiama con delegate_task sull'ambiente del Mac; se il Mac è spento o il reporter tace, non c'è.",
+      "reset": "per-account"
     }
   }
 }

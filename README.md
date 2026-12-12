@@ -22,9 +22,11 @@ i titoli dei compiti sono nascosti. `?demo` mostra una simulazione con dati inve
   - 🩺 Infermeria & Palestra · Coach Paola · `salute`
   - ☕ Mensa della base · Claudio, per i compiti generici
 - 🏛️ **Cupola del Consiglio** (vetro geodetico): alla tavola rotonda il Gran Consiglio (Claude Opus 5.5
-  presidente, Gemini 4 Hydrogen, DeepSeek V4.1 Flash); sui banchi dell'emiciclo i consigli minori.
+  presidente, GPT-6.2 Sol vicepresidente, Gemini 4 Hydrogen, DeepSeek V4.1 Flash, GLM 5.3); sui banchi dell'emiciclo i consigli minori.
 - 🐋 **Stazione OpenCode** (con il dirigibile‑balena) e ✨ **Stazione Antigravity** (cupola sospesa),
   lungo le strade est e ovest: lì lavorano i compiti delegati a DeepSeek, ai modelli di OmniRoute e a Gemini.
+- ☀️ **Stazione OpenAI**, dietro gli Alloggi (ci si arriva dalla loro strada): lavorano gli astronauti GPT
+  di Codex, che gira sul Mac, e ci abita GPT-6.2 Sol, il vicepresidente del Consiglio.
 - 📟 **Equipaggio su chiamata**: sulle panchine davanti alla Stazione OpenCode aspettano i modelli gratuiti
   di OmniRoute (Qwen, SenseNova, DeepSeek di Token Harbor, Groq). Si alzano solo quando qualcuno li chiama
   per nome o quando si riunisce il Consiglio. Qwen 3.8 Max fa eccezione e gira libero per la stazione.
@@ -95,10 +97,15 @@ C'è una gerarchia:
 
 | livello | membri | come lavora | voto |
 |---|---|---|---|
-| 👑 Gran Consiglio | Opus (presidente), Gemini 4 Hydrogen, DeepSeek V4.1 Flash (riserva: Token Harbor) | `delegate_task`, con strumenti | sì |
+| 👑 Gran Consiglio | Opus (presidente), GPT-6.2 Sol (vicepresidente, ragionamento alto, Codex sul Mac), Gemini 4 Hydrogen, DeepSeek V4.1 Flash (riserva: Token Harbor), GLM 5.3 | `delegate_task`, con strumenti | sì |
 | 🧪 Commissione Qwen | Qwen 3.8 Max, Qwen 3.7 Max, Qwen3 Coder Plus, Qwen 3.5 397B | `delegate_task` su OpenCode (xKiro) | no |
 | 🎓 Commissione Cadetti | Qwen 3.7 Plus, Qwen 3.7 Flash, Qwen 3.6 27B, Qwen3 VL Plus, SenseNova 6.8, Nemotron 3 Ultra, Nemotron 3.5 Super VL | consulto sul solo fascicolo (≤ ~60k token) | no |
 | ⚡ Commissione Lampo | Qwen 3.8 27B, GPT-OSS 120B, GPT-OSS 20B | consulto Groq sul solo fascicolo (≤ ~5k token) | no |
+
+GPT-6.2 Sol decide con il presidente: oltre al voto scrive una decisione motivata, che nel verdetto pesa
+più degli altri pareri. Gira solo sul Mac: il reporter del Mac manda al server anche stato e quote di
+Codex (`providerCaches` nell'ingest, salvati in `data/remote_providers.json`), così `strumenti.py` sa se
+GPT c'è; se il Mac tace da più di 10 minuti il verdetto è «no».
 
 I consigli minori fanno solo segnalazioni: il presidente le verifica e, se serve, le rinvia al Gran
 Consiglio. Si può chiedere solo «il gran consiglio» o solo una commissione. Nel mondo il Gran Consiglio
