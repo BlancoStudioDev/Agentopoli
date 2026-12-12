@@ -2,7 +2,7 @@
 // cupola del consiglio, stazioni OpenCode e Antigravity, razzo, rover, cielo e lune.
 import { CSS2DObject } from '../vendor/addons/renderers/CSS2DRenderer.js';
 import {
-  THREE, polar, deg, mat, glow, box, cyl, sphere, blob, cone, torus, prism, codexMark,
+  THREE, polar, deg, mat, glow, box, cyl, sphere, blob, cone, torus, prism, openaiMark,
   at, rng, lerp, clamp, smooth, el, esc, reducedMotion, hashStr,
 } from './kit.js';
 import { now, sunElevation } from './clock.js';
@@ -1293,8 +1293,8 @@ function makeLab(isl, place, crew = null) {
       group.add(at(cyl(0.45, 0.25, 0.5, glow('#b9a8ff', 0.9), 12), Math.cos(a) * (LAB_R - 0.6), -0.2, Math.sin(a) * (LAB_R - 0.6)));
     }
   } else if (isOpenAI) {
-    // il simbolo di Codex (nuvola con >_), grande, che gira e fluttua sopra la cupola
-    const star = codexMark(2.6);
+    // il simbolo di ChatGPT / OpenAI, grande, che gira e fluttua sopra la cupola
+    const star = openaiMark(2.4);
     star.position.y = 3.4;
     prop.add(star);
     prop.add(at(cyl(0.05, 0.05, 2.0, mat(C.metalDark), 4), 0, 1.0, 0));

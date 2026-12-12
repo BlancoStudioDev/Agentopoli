@@ -1,6 +1,6 @@
 // Gli abitanti: omini giocattolo che camminano, si siedono, scrivono, festeggiano.
 import { CSS2DObject } from '../vendor/addons/renderers/CSS2DRenderer.js';
-import { THREE, mat, glow, box, cyl, sphere, capsule, torus, cone, at, deg, clamp, el, esc, reducedMotion, codexMark } from './kit.js';
+import { THREE, mat, glow, box, cyl, sphere, capsule, torus, cone, at, deg, clamp, el, esc, reducedMotion, openaiMark } from './kit.js';
 
 export const ACTIVITY = {
   terminal: ['💻', 'alla console di bordo'],
@@ -122,12 +122,13 @@ function headwear(kind, color, hair) {
       g.userData.float = s;
       break;
     }
-    case 'codex': {   // agenti OpenAI (Codex, GPT-6.2 Sol): il simbolo di Codex che fluttua sopra la testa
-      const s = codexMark(0.24);
+    case 'openai': {   // agenti OpenAI (Codex, GPT-6.2 Sol): il simbolo di ChatGPT che fluttua sopra la testa
+      const s = openaiMark(0.3);
       s.position.y = 0.86;
       g.add(s);
       g.userData.float = s;
-      g.userData.floatY = 0.86;   // più in alto degli altri: la nuvola è larga e non deve coprire la testa
+      g.userData.floatY = 0.86;   // più in alto degli altri: il nodo è largo e non deve coprire la testa
+      g.userData.floatSpin = 0.7;  // gira piano: di taglio il nodo sparisce
       break;
     }
     case 'whale': {
@@ -293,6 +294,7 @@ export class Person {
     this.head.add(hw);
     this.float = hw.userData.float;
     this.floatY = hw.userData.floatY ?? 0.62;
+    this.floatSpin = hw.userData.floatSpin ?? 2;
     const acc = accessory(opts.accessory, opts.accent);
     if (acc.children.length) (acc.userData.hand === 'left' ? this.arms[0] : this.arms[1]).add(acc);
 
@@ -460,7 +462,7 @@ export class Person {
     if (this.chestLight) this.chestLight.visible = this.anim === 'idle' || Math.sin(tt * 8) > -0.2;
     if (this.float) {
       this.float.position.y = this.floatY + Math.sin(tt * 3) * 0.06 * swing;
-      this.float.rotation.y = tt * 2;
+      this.float.rotation.y = tt * this.floatSpin;
     }
     if (this.levitating) this.torso.position.y += 0.05 * Math.sin(tt * 4);
   }

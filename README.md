@@ -27,7 +27,7 @@ i titoli dei compiti sono nascosti. `?demo` mostra una simulazione con dati inve
   lungo le strade est e ovest: lì lavorano i compiti delegati a DeepSeek, ai modelli di OmniRoute e a Gemini.
 - `>_` **Stazione OpenAI**, dietro gli Alloggi (ci si arriva dalla loro strada): lavorano gli astronauti GPT
   di Codex, che gira sul Mac, e ci abita GPT-6.2 Sol, il vicepresidente del Consiglio. Sopra la cupola e sopra
-  la testa degli agenti OpenAI c'è il simbolo di Codex (`codexMark` in `kit.js`, dal logo SVG).
+  la testa degli agenti OpenAI c'è il nodo di ChatGPT (`openaiMark` in `kit.js`, dal logo SVG).
 - 📟 **Equipaggio su chiamata**: sulle panchine davanti alla Stazione OpenCode aspettano i modelli gratuiti
   di OmniRoute (Qwen, SenseNova, DeepSeek di Token Harbor, Groq). Si alzano solo quando qualcuno li chiama
   per nome o quando si riunisce il Consiglio. Qwen 3.8 Max fa eccezione e gira libero per la stazione.

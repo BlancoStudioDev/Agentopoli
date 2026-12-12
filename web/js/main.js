@@ -338,8 +338,8 @@ function makeWorker(task, place) {
   } else {
     opts = { shirt: prov.color || '#e0875a', accessory: spec ? spec.agent.accessory : 'cap', accent: prov.color };
   }
-  // gli agenti OpenAI (Codex) portano il simbolo di Codex sopra la testa
-  if (String(task.provider || '').startsWith('codex')) opts = { ...opts, accessory: 'codex', coat: true };
+  // gli agenti OpenAI (Codex) portano il simbolo di ChatGPT sopra la testa
+  if (String(task.provider || '').startsWith('codex')) opts = { ...opts, accessory: 'openai', coat: true };
   const p = new Person({
     name: cm ? cm.name : name, role: cm ? cm.role : spec ? spec.agent.role : 'Agente', kind: 'worker', ...opts,
     skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)],

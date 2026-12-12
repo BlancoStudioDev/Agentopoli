@@ -422,7 +422,7 @@
         },
         "environment": "mac",
         "color": "#10a37f",
-        "accessory": "codex",
+        "accessory": "openai",
         "role": "Vota e decide con il presidente (ragionamento alto); presiede lui quando Claude non c'è",
         "chamber": "gran"
       },
